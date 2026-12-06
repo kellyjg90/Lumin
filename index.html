@@ -2191,6 +2191,7 @@ function drawPatTimeline() {
 function hasAny(e, names) { var t = e.tags || []; for (var i = 0; i < names.length; i++) if (t.indexOf(names[i]) >= 0) return true; return false; }
 var INS_GROUPS = [
   { label: 'Swallow / throat / breathing', test: function(e){ var r = e.ratings || {}; return (typeof r.swallow === 'number' && r.swallow >= 1) || hasAny(e, ['stuck swallow','breathing trouble','throat lump']); } },
+  { label: 'Brain fog on waking', test: function(e){ return hasAny(e, ['brain fog']); } },
   { label: 'Cough after eating', test: function(e){ var r = e.ratings || {}; return (typeof r.cough === 'number' && r.cough >= 1) || hasAny(e, ['cough after eating']); } },
   { label: 'Stuffy nose / drip', test: function(e){ return hasAny(e, ['stuffy nose','postnasal drip','runny nose','sneezing']); } },
   { label: 'Fatigue', test: function(e){ var r = e.ratings || {}; return (typeof r.fatigue === 'number' && r.fatigue >= 5) || hasAny(e, ['fatigue']); } },
@@ -2246,18 +2247,30 @@ function patInsightsHtml() {
     det2 = 'Restaurant days: ' + rest.hit + ' of ' + rest.n + ' · Other days: ' + home.hit + ' of ' + home.n + '. Same day only, and cycle timing can overlap.';
   }
   html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does it follow restaurant food?</div>' + insCard('Swallow, throat or cough symptoms', ans2, det2, tone2);
-  // 3. HRV
-  var sy = [], ok = [];
-  days.forEach(function(d){ var h = hrvGet(d.e.date, 'o'); if (h == null || isNaN(h)) return; (thr(d.e) || cgh(d.e) ? sy : ok).push(Number(h)); });
+  // 3. Overnight HRV and breathing rate (the night before each day)
   function mean(a){ var t = 0; for (var i = 0; i < a.length; i++) t += a[i]; return Math.round(t / a.length * 10) / 10; }
-  var ans3, det3, tone3 = '';
-  if (sy.length < 5 || ok.length < 5) { ans3 = 'Not enough HRV days yet'; det3 = 'Needs 5+ days with HRV on both symptom and symptom-free days (' + sy.length + ' and ' + ok.length + ' so far).'; }
-  else {
-    var ms = mean(sy), mo = mean(ok), pc = (ms - mo) / mo;
-    if (pc <= -0.08) { ans3 = 'Lower HRV on symptom days'; tone3 = 'hit'; } else if (pc >= 0.08) { ans3 = 'Higher HRV on symptom days'; tone3 = 'hit'; } else ans3 = 'No clear difference';
-    det3 = 'Symptom days: ' + ms + ' ms · Other days: ' + mo + ' ms';
+  function nightCard(title, test) {
+    var m = { o: [[], []], r: [[], []] };
+    days.forEach(function(d){
+      var hit = test(d.e) ? 0 : 1;
+      ['o','r'].forEach(function(f){ var v = hrvGet(d.e.date, f); if (v != null && !isNaN(v)) m[f][hit].push(Number(v)); });
+    });
+    var flags = [], parts = [], enough = false;
+    var defs = [['o', 'HRV', ' ms', -0.08, 'Lower HRV'], ['r', 'Breathing rate', '/min', 0.08, 'Higher breathing rate']];
+    defs.forEach(function(df){
+      var sy = m[df[0]][0], ok = m[df[0]][1];
+      if (sy.length < 5 || ok.length < 5) { parts.push(df[1] + ': needs 5+ days each (' + sy.length + ' and ' + ok.length + ' so far)'); return; }
+      enough = true;
+      var ms = mean(sy), mo = mean(ok), pc = (ms - mo) / mo;
+      if ((df[3] < 0 && pc <= df[3]) || (df[3] > 0 && pc >= df[3])) flags.push(df[4]);
+      parts.push(df[1] + ': ' + ms + df[2] + ' vs ' + mo + df[2]);
+    });
+    var answer = !enough ? 'Not enough days yet' : (flags.length ? flags.join(' and ') : 'No clear difference');
+    return insCard(title, answer, parts.join(' · ') + (enough ? '<br>Symptom days vs other days, night before.' : ''), flags.length ? 'hit' : '');
   }
-  html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does your HRV change?</div>' + insCard('Overnight HRV on swallow, throat or cough days', ans3, det3, tone3);
+  html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does your sleep data change?</div>';
+  html += nightCard('Brain fog on waking', function(e){ return hasAny(e, ['brain fog']); });
+  html += nightCard('Swallow, throat or cough symptoms', function(e){ return thr(e) || cgh(e); });
   return html;
 }
 
