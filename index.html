@@ -2086,7 +2086,7 @@ function patternSummary(counts, logged) {
 // ─── CYCLES AT A GLANCE (timeline) ───────────────────────────────────────────
 // One row per cycle (newest at the bottom), one column per cycle day.
 // Lane 1: period days and ovulation. Lanes below: the most-logged symptoms.
-var TL_COLORS = ['#d4877a','#9b8fc4','#d4a76a','#6fa8a0','#7aabc4'];
+var TL_COLORS = ['#9b8fc4','#d4a76a','#6fa8a0','#7aabc4','#a8c97a'];
 function tlData() {
   var cycs = state.cycles.filter(function(c){ return c.entries && c.entries.length; }).slice(-4);
   var totals = {}, i, j, k;
@@ -2108,7 +2108,7 @@ function patTimelineHtml() {
 function drawPatTimeline() {
   var cv = document.getElementById('patTimeline'); if (!cv) return;
   var d = tlData(), cycs = d.cycs, names = d.names; if (!cycs.length) return;
-  var W = 340, left = 44, right = 8, rowH = 6, gap = 2, labH = 15, dpr = window.devicePixelRatio || 1;
+  var W = 340, left = 44, right = 8, rowH = 6, gap = 2, labH = 20, dpr = window.devicePixelRatio || 1;
   var maxCD = 28, i, j, n;
   for (i = 0; i < cycs.length; i++) for (j = 0; j < cycs[i].entries.length; j++) maxCD = Math.max(maxCD, cycleDayNum(cycs[i], cycs[i].entries[j].date));
   var laneN = 1 + names.length, laneH = labH + cycs.length * (rowH + gap) + 6;
