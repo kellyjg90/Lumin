@@ -108,6 +108,11 @@ canvas{display:block;width:100%;}
 /* Tag sections */
 .tag-section-label{font-size:10px;color:var(--text-dim);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px;}
 .tags-row{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:14px;}
+.dup-hidden{display:none !important;}
+.none-chip{border-style:dashed;}
+.ls-check{color:var(--sky);margin-left:6px;font-size:11px;}
+.ls-prog{font-size:12px;color:var(--text-dim);background:rgba(122,171,196,0.08);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:14px;position:sticky;top:0;z-index:5;}
+.ls-prog.done{border-color:var(--sky);color:var(--sky);}
 .tag{font-size:11px;padding:5px 10px;border-radius:20px;border:1px solid var(--border);color:var(--text-dim);cursor:pointer;-webkit-user-select:none;user-select:none;}
 .tag.active{background:var(--gold-dim);border-color:var(--gold);color:var(--gold);}
 .tag.period-tag.active{background:rgba(212,135,122,0.2);border-color:var(--rose);color:var(--rose);}
@@ -341,6 +346,8 @@ canvas{display:block;width:100%;}
     <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:14px;">
       <div style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">Log symptoms any time — saved to this date.</div>
 
+      <div class="ls-prog" id="lsProg"></div>
+
       <div class="tag-section-label" style="color:var(--rose);">Cycle & Bleeding</div>
       <div class="tags-row">
         <span class="tag sym-tag" data-tag="period" onclick="toggleSymTag(this)">Period</span>
@@ -366,7 +373,7 @@ canvas{display:block;width:100%;}
 
       <div class="tag-section-label" style="color:var(--sky);">Body</div>
       <div class="tags-row">
-        <span class="tag sym-tag" data-tag="fatigue" onclick="toggleSymTag(this)">Fatigue</span>
+        <span class="tag dup-hidden sym-tag" data-tag="fatigue" onclick="toggleSymTag(this)">Fatigue</span>
         <span class="tag sym-tag" data-tag="headache" onclick="toggleSymTag(this)">Headache</span>
         <span class="tag sym-tag" data-tag="back pain" onclick="toggleSymTag(this)">Back Pain</span>
         <span class="tag sym-tag" data-tag="rib back burning" onclick="toggleSymTag(this)">Rib/Back Burning</span>
@@ -390,7 +397,7 @@ canvas{display:block;width:100%;}
 
       <div class="tag-section-label" style="color:var(--lavender);">Mood</div>
       <div class="tags-row">
-        <span class="tag mood-tag" data-tag="anxious" onclick="toggleSymTag(this)">Anxious</span>
+        <span class="tag dup-hidden mood-tag" data-tag="anxious" onclick="toggleSymTag(this)">Anxious</span>
         <span class="tag mood-tag" data-tag="irritable" onclick="toggleSymTag(this)">Irritable</span>
         <span class="tag mood-tag" data-tag="low mood" onclick="toggleSymTag(this)">Low Mood</span>
         <span class="tag mood-tag" data-tag="energetic" onclick="toggleSymTag(this)">Energetic</span>
@@ -421,7 +428,7 @@ canvas{display:block;width:100%;}
         <span class="tag sym-tag" data-tag="stuck swallow" onclick="toggleSymTag(this)">Stuck Swallow</span>
         <span class="tag sym-tag" data-tag="breathing trouble" onclick="toggleSymTag(this)">Breathing Trouble</span>
         <span class="tag sym-tag" data-tag="dry mouth" onclick="toggleSymTag(this)">Dry Mouth</span>
-        <span class="tag sym-tag" data-tag="cough after eating" onclick="toggleSymTag(this)">Cough After Eating</span>
+        <span class="tag dup-hidden sym-tag" data-tag="cough after eating" onclick="toggleSymTag(this)">Cough After Eating</span>
         <span class="tag sym-tag" data-tag="face eye swelling" onclick="toggleSymTag(this)">Face/Eye Swelling</span>
         <span class="tag sym-tag" data-tag="jaw clenching" onclick="toggleSymTag(this)">Jaw Clenching</span>
         <span class="tag sym-tag" data-tag="rough falling asleep" onclick="toggleSymTag(this)">Rough Falling Asleep</span>
@@ -1039,6 +1046,7 @@ function onDateChange() {
       break;
     }
   }
+  try { lsProgress(date); } catch(err) {}
 }
 function updateLoggedDisplay(date) {
   var cycle = currentCycle(); var existing = null;
@@ -1058,8 +1066,78 @@ function updateLoggedDisplay(date) {
 }
 var activeSymTags = {};
 
+
+// ─── DAILY COMPLETION CHECKLIST ──────────────────────────────────────────────
+// Each symptom section can be marked "None". Stored per entry in e.none (separate from tags).
+var LS_SECTIONS = ['Cycle & Bleeding','Digestive','Body','Histamine','Mood','Ovulation','Flares & Triggers','Throat & Nose'];
+var lsInited = false, lsRows = {}, lsLabels = {};
+function lsInit() {
+  if (lsInited) return; lsInited = true;
+  var labels = document.querySelectorAll('.tag-section-label');
+  for (var i = 0; i < labels.length; i++) {
+    var name = labels[i].textContent.replace(/^\s+|\s+$/g, '');
+    if (LS_SECTIONS.indexOf(name) < 0) continue;
+    var row = labels[i].nextElementSibling; if (!row || row.className.indexOf('tags-row') < 0) continue;
+    lsRows[name] = row; lsLabels[name] = labels[i];
+    var chip = document.createElement('span');
+    chip.className = 'tag none-chip'; chip.textContent = 'None'; chip.setAttribute('data-sec', name);
+    chip.onclick = (function(n){ return function(){ lsToggleNone(n); }; })(name);
+    row.appendChild(chip);
+    var ck = document.createElement('span'); ck.className = 'ls-check'; labels[i].appendChild(ck);
+  }
+}
+function lsSecActive(name) {
+  var row = lsRows[name]; if (!row) return 0;
+  return row.querySelectorAll('.tag.active:not(.none-chip)').length;
+}
+function lsNoneList(date, create) {
+  var e = ciEntry(date, !!create); if (!e) return null;
+  if (!e.none) { if (!create) return []; e.none = []; }
+  return e.none;
+}
+function lsToggleNone(name) {
+  var date = getSelectedDate();
+  if (lsSecActive(name) > 0) { showToast('Already has symptoms selected'); return; }
+  var list = lsNoneList(date, true), idx = list.indexOf(name);
+  if (idx >= 0) list.splice(idx, 1); else list.push(name);
+  if (!list.length) { var e = ciEntry(date, false); if (e) delete e.none; }
+  saveState(); lsProgress(date);
+}
+function lsClearNoneFor(el) {
+  lsInit();
+  var row = el.parentNode, name = null;
+  for (var n in lsRows) { if (lsRows[n] === row) name = n; }
+  if (!name) return;
+  var date = getSelectedDate(), e = ciEntry(date, false);
+  if (e && e.none) { var i = e.none.indexOf(name); if (i >= 0) { e.none.splice(i, 1); if (!e.none.length) delete e.none; } }
+}
+function lsProgress(date) {
+  lsInit();
+  date = date || getSelectedDate();
+  var bar = document.getElementById('lsProg'); if (!bar) return;
+  var e = ciEntry(date, false), r = (e && e.ratings) || {}, none = (e && e.none) || [];
+  var rk = ['anx','swallow','fatigue','cough'], rn = 0, i;
+  for (i = 0; i < rk.length; i++) if (r[rk[i]] !== undefined) rn++;
+  var sn = 0, missing = [];
+  for (i = 0; i < LS_SECTIONS.length; i++) {
+    var nm = LS_SECTIONS[i]; if (!lsRows[nm]) continue;
+    var done = lsSecActive(nm) > 0 || none.indexOf(nm) >= 0;
+    if (done) sn++; else missing.push(nm);
+    lsLabels[nm].querySelector('.ls-check').textContent = done ? '✓' : '';
+    var chip = lsRows[nm].querySelector('.none-chip');
+    chip.className = 'tag none-chip' + (none.indexOf(nm) >= 0 ? ' active' : '');
+  }
+  var total = 0; for (var k in lsRows) total++;
+  var all = rn === rk.length && sn === total;
+  bar.className = 'ls-prog' + (all ? ' done' : '');
+  bar.innerHTML = all ? 'All done for ' + formatDateShort(date) + ' ✓'
+    : formatDateShort(date) + ' · ratings ' + rn + '/' + rk.length + ' · sections ' + sn + '/' + total
+      + (missing.length ? '<br><span style="font-size:10px;opacity:.8;">Left: ' + missing.join(', ') + '</span>' : '');
+}
+
 function toggleSymTag(el) {
   var tag = el.getAttribute('data-tag');
+  try { lsClearNoneFor(el); } catch(err) {}
   if (activeSymTags[tag]) {
     delete activeSymTags[tag];
     el.className = el.className.replace(/ active/g,'');
@@ -1101,6 +1179,7 @@ function saveSymptoms() {
 }
 
 function updateSymDisplay(date) {
+  try { lsProgress(date); } catch(err) {}
   var el = document.getElementById('symLoggedDisplay');
   var textEl = document.getElementById('symLoggedText');
   if (!el || !textEl) return;
@@ -1390,6 +1469,7 @@ function setChange(v) {
 }
 function ciRender() {
   ciBuildScales();
+  try { lsProgress(); } catch(err) {}
   var date = ciDate();
   var ch = document.getElementById('changeInput'); if (ch) { var ce = ciEntry(date, false); ch.value = (ce && ce.change) || ''; }
   document.getElementById('ciSub').textContent = 'Rating for ' + formatDate(date) + '. Tap to save.';
@@ -2681,6 +2761,7 @@ function init() {
     document.getElementById('dateInput').value = todayStr();
     hrvFromUrl();
     render();
+    onDateChange();
   }
   window.addEventListener('resize', function(){ drawChart(currentCycle()); });
 }
