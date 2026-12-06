@@ -2183,16 +2183,91 @@ function drawPatTimeline() {
   for (i = 0; i < ticks.length; i++) if (ticks[i] <= maxCD) ctx.fillText('CD' + ticks[i], left + (ticks[i] - 0.5) * cw, top + laneN * laneH + 2);
 }
 
+
+// ─── WHAT YOUR DATA SAYS (plain-language answers) ────────────────────────────
+function hasAny(e, names) { var t = e.tags || []; for (var i = 0; i < names.length; i++) if (t.indexOf(names[i]) >= 0) return true; return false; }
+var INS_GROUPS = [
+  { label: 'Swallow / throat / breathing', test: function(e){ var r = e.ratings || {}; return (typeof r.swallow === 'number' && r.swallow >= 1) || hasAny(e, ['stuck swallow','breathing trouble','throat lump']); } },
+  { label: 'Cough after eating', test: function(e){ var r = e.ratings || {}; return (typeof r.cough === 'number' && r.cough >= 1) || hasAny(e, ['cough after eating']); } },
+  { label: 'Stuffy nose / drip', test: function(e){ return hasAny(e, ['stuffy nose','postnasal drip','runny nose','sneezing']); } },
+  { label: 'Fatigue', test: function(e){ var r = e.ratings || {}; return (typeof r.fatigue === 'number' && r.fatigue >= 5) || hasAny(e, ['fatigue']); } },
+  { label: 'Anxious / on edge', test: function(e){ var r = e.ratings || {}; return (typeof r.anx === 'number' && r.anx >= 4) || hasAny(e, ['anxious']); } },
+  { label: 'Digestive', test: function(e){ return hasAny(e, ['bloating','gas','nausea','constipation','diarrhea']); } }
+];
+function insDays() {
+  var out = [];
+  state.cycles.forEach(function(cyc, idx){
+    var ov = ovDateOf(cyc);
+    cyc.entries.forEach(function(e){
+      if (!entryLogged(e)) return;
+      var slot = ov ? phaseSlot(idx, e.date, ov) : -1;
+      out.push({ e: e, phase: slot < 0 ? null : (slot >= 3 ? 'after' : 'before') });
+    });
+  });
+  return out;
+}
+function insCard(title, answer, detail, tone) {
+  return '<div style="padding:14px 16px;border-bottom:1px solid var(--border);">'
+    + '<div style="font-size:12px;color:var(--text-muted);">' + title + '</div>'
+    + '<div style="font-size:16px;color:' + (tone === 'hit' ? 'var(--gold,#c9a96e)' : 'var(--text)') + ';margin:3px 0 3px;">' + answer + '</div>'
+    + (detail ? '<div style="font-size:11px;color:var(--text-muted);line-height:1.5;">' + detail + '</div>' : '') + '</div>';
+}
+function patInsightsHtml() {
+  var days = insDays(), cyc = state.cycles.length, html = '';
+  if (days.length < 5) return '<div style="padding:14px 16px;border-bottom:1px solid var(--border);font-size:13px;color:var(--text);line-height:1.6;">Not enough logged days yet. Answers show up here after about a cycle of daily check-ins.</div>';
+  html += '<div style="padding:12px 16px 4px;"><div style="font-size:16px;color:var(--text);">What your data says</div><div style="font-size:11px;color:var(--text-muted);margin-top:2px;">From ' + days.length + ' logged days across ' + cyc + ' cycle' + (cyc !== 1 ? 's' : '') + '. Only days you logged count.</div></div>';
+  // 1. Is it your cycle?
+  html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Is it tied to your cycle?</div>';
+  INS_GROUPS.forEach(function(g){
+    var a = { n: 0, hit: 0 }, b = { n: 0, hit: 0 };
+    days.forEach(function(d){ if (!d.phase) return; var x = d.phase === 'after' ? a : b; x.n++; if (g.test(d.e)) x.hit++; });
+    var answer, tone = '', detail = 'After ovulation: ' + a.hit + ' of ' + a.n + ' days · Before: ' + b.hit + ' of ' + b.n + ' days';
+    if (a.n < 5 || b.n < 5) { answer = 'Not enough days yet'; detail = 'Needs 5+ logged days both before and after ovulation.'; }
+    else {
+      var ra = a.hit / a.n, rb = b.hit / b.n;
+      if (ra + rb < 0.1) answer = 'Rarely showing up';
+      else if (ra - rb >= 0.15) { answer = 'More after ovulation'; tone = 'hit'; }
+      else if (rb - ra >= 0.15) { answer = 'More before ovulation'; tone = 'hit'; }
+      else answer = 'No clear link to your cycle';
+    }
+    html += insCard(g.label, answer, detail, tone);
+  });
+  // 2. Restaurant days
+  var rest = { n: 0, hit: 0 }, home = { n: 0, hit: 0 }, thr = INS_GROUPS[0].test, cgh = INS_GROUPS[1].test;
+  days.forEach(function(d){ var x = hasAny(d.e, ['takeout or restaurant']) ? rest : home; x.n++; if (thr(d.e) || cgh(d.e)) x.hit++; });
+  var ans2, det2, tone2 = '';
+  if (rest.n < 3 || home.n < 5) { ans2 = 'Not enough restaurant days yet'; det2 = rest.n + ' restaurant day' + (rest.n !== 1 ? 's' : '') + ' tagged so far. Needs 3+. Tag Takeout/Restaurant on those days.'; }
+  else {
+    var rr = rest.hit / rest.n, rh = home.hit / home.n;
+    if (rr - rh >= 0.2) { ans2 = 'More often on restaurant days'; tone2 = 'hit'; } else if (rh - rr >= 0.2) { ans2 = 'More often on non-restaurant days'; tone2 = 'hit'; } else ans2 = 'No clear difference';
+    det2 = 'Restaurant days: ' + rest.hit + ' of ' + rest.n + ' · Other days: ' + home.hit + ' of ' + home.n + '. Same day only, and cycle timing can overlap.';
+  }
+  html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does it follow restaurant food?</div>' + insCard('Swallow, throat or cough symptoms', ans2, det2, tone2);
+  // 3. HRV
+  var sy = [], ok = [];
+  days.forEach(function(d){ var h = hrvGet(d.e.date, 'o'); if (h == null || isNaN(h)) return; (thr(d.e) || cgh(d.e) ? sy : ok).push(Number(h)); });
+  function mean(a){ var t = 0; for (var i = 0; i < a.length; i++) t += a[i]; return Math.round(t / a.length * 10) / 10; }
+  var ans3, det3, tone3 = '';
+  if (sy.length < 5 || ok.length < 5) { ans3 = 'Not enough HRV days yet'; det3 = 'Needs 5+ days with HRV on both symptom and symptom-free days (' + sy.length + ' and ' + ok.length + ' so far).'; }
+  else {
+    var ms = mean(sy), mo = mean(ok), pc = (ms - mo) / mo;
+    if (pc <= -0.08) { ans3 = 'Lower HRV on symptom days'; tone3 = 'hit'; } else if (pc >= 0.08) { ans3 = 'Higher HRV on symptom days'; tone3 = 'hit'; } else ans3 = 'No clear difference';
+    det3 = 'Symptom days: ' + ms + ' ms · Other days: ' + mo + ' ms';
+  }
+  html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does your HRV change?</div>' + insCard('Overnight HRV on swallow, throat or cough days', ans3, det3, tone3);
+  return html;
+}
+
 function renderPatterns(){
   var body = document.getElementById('patternsBody');
   var t = buildPhaseTable();
   var rows = t.rows.filter(function(r){ return Math.max.apply(null,r.counts) >= 2; });
   if (!rows.length) {
-    body.innerHTML = patTimelineHtml() + '<div class="empty-state">Keep logging symptoms. They appear here once one repeats in the same window in 2 cycles.</div>';
+    body.innerHTML = patInsightsHtml() + '<details style="border-bottom:1px solid var(--border);"><summary style="padding:14px 16px;font-size:13px;color:var(--text);cursor:pointer;">Full details</summary>' + patTimelineHtml() + '<div class="empty-state">Keep logging symptoms. They appear here once one repeats in the same window in 2 cycles.</div></details>';
     drawPatTimeline();
     return;
   }
-  var html = patTimelineHtml() + '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle. Ratings count as a symptom when anxious is 4+, fatigue is 5+, swallow/breathing is 1+, or cough is mild or worse.</div>';
+  var html = patInsightsHtml() + '<details style="border-bottom:1px solid var(--border);"><summary style="padding:14px 16px;font-size:13px;color:var(--text);cursor:pointer;">Full details</summary>' + patTimelineHtml() + '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle. Ratings count as a symptom when anxious is 4+, fatigue is 5+, swallow/breathing is 1+, or cough is mild or worse.</div>';
   rows.forEach(function(r){ r.sum = patternSummary(r.counts, t.logged); });
   rows = rows.filter(function(r){ return r.sum !== 'No clear timing'; }).concat(rows.filter(function(r){ return r.sum === 'No clear timing'; }));
   var shownDivider = false;
@@ -2215,7 +2290,7 @@ function renderPatterns(){
     }
     html += '</div>';
   });
-  body.innerHTML = html;
+  body.innerHTML = html + '</details>';
   drawPatTimeline();
 }
 
