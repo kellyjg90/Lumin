@@ -2023,13 +2023,29 @@ function phaseSlot(idx, date, ovDate) {
 
 // For each symptom: in how many cycles it showed up in each window.
 // "logged" is how many cycles had any symptom logged in that window.
+// Symptoms for one day = its tags plus anything rated high enough in the check-in.
+// Rating cut-offs: anxious 5+, fatigue 5+, swallow/breathing 4+, cough mild or worse.
+function entrySyms(e) {
+  var out = (e.tags||[]).filter(function(t){ return ALL_SYMPTOMS.indexOf(t) >= 0 && !/^period/.test(t); });
+  var r = e.ratings || {};
+  function add(n){ if (out.indexOf(n) < 0) out.push(n); }
+  if (typeof r.anx === 'number' && r.anx >= 5) add('anxious');
+  if (typeof r.fatigue === 'number' && r.fatigue >= 5) add('fatigue');
+  if (typeof r.swallow === 'number' && r.swallow >= 4) add('swallow/breathing trouble');
+  if (typeof r.cough === 'number' && r.cough >= 1) add('cough after eating');
+  return out;
+}
+// A day counts as "logged" if it has any symptom, any rating, or a None answer.
+function entryLogged(e) {
+  return entrySyms(e).length > 0 || (e.none && e.none.length > 0) || (e.ratings && (e.ratings.anx !== undefined || e.ratings.swallow !== undefined || e.ratings.fatigue !== undefined || e.ratings.cough !== undefined));
+}
 function buildPhaseTable() {
   var syms = {}, days = {}, logged = [0,0,0,0,0], unplaced = 0;
   state.cycles.forEach(function(cyc, idx){
     var ov = ovDateOf(cyc), seen = [{},{},{},{},{}], any = [false,false,false,false,false];
     cyc.entries.forEach(function(e){
-      var tags = (e.tags||[]).filter(function(t){ return ALL_SYMPTOMS.indexOf(t) >= 0 && !/^period/.test(t); });
-      if (!tags.length) return;
+      var tags = entrySyms(e);
+      if (!entryLogged(e)) return;
       var slot = phaseSlot(idx, e.date, ov);
       if (slot < 0) { unplaced++; return; }
       any[slot] = true;
@@ -2074,11 +2090,15 @@ function renderPatterns(){
     body.innerHTML = '<div class="empty-state">Keep logging symptoms. They appear here once one repeats in the same window in 2 cycles.</div>';
     return;
   }
-  var html = '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle.</div>';
+  var html = '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle. Ratings count as a symptom when anxious or fatigue is 5+, swallow/breathing is 4+, or cough is mild or worse.</div>';
+  rows.forEach(function(r){ r.sum = patternSummary(r.counts, t.logged); });
+  rows = rows.filter(function(r){ return r.sum !== 'No clear timing'; }).concat(rows.filter(function(r){ return r.sum === 'No clear timing'; }));
+  var shownDivider = false;
   rows.forEach(function(r){
+    if (!shownDivider && r.sum === 'No clear timing') { shownDivider = true; html += '<div style="padding:10px 16px;font-size:11px;color:var(--text-muted);letter-spacing:0.08em;text-transform:uppercase;border-bottom:1px solid var(--border);">No clear timing yet</div>'; }
     html += '<div style="padding:14px 16px;border-bottom:1px solid var(--border);">';
     html += '<div style="font-size:15px;color:var(--text);">' + capName(r.name) + '</div>';
-    html += '<div style="font-size:12px;color:var(--accent,#d4a76a);margin:2px 0 8px;">' + patternSummary(r.counts, t.logged) + '</div>';
+    html += '<div style="font-size:12px;color:var(--accent,#d4a76a);margin:2px 0 8px;">' + r.sum + '</div>';
     for (var i = 0; i < 5; i++) {
       if (t.logged[i] < 3) continue; // hidden until there is enough logged to say
       var share = r.counts[i] / t.logged[i];
@@ -2122,8 +2142,8 @@ function buildHistory(idx, refDate) {
       var diff = byOv ? dayGap(cov, e.date) - past : cycleDayNum(c, e.date) - cd;
       if (Math.abs(diff) > 2) continue;
       logged = true;
-      (e.tags||[]).forEach(function(t){
-        if (ALL_SYMPTOMS.indexOf(t) >= 0 && !/^period|^sick$/.test(t)) seen[t] = true;
+      entrySyms(e).forEach(function(t){
+        if (!/^sick$/.test(t)) seen[t] = true;
       });
       var r = e.ratings || {};
       ['anx','eatAnx','swallow','fatigue'].forEach(function(k){
