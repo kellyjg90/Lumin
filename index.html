@@ -2088,14 +2088,14 @@ function patternSummary(counts, logged) {
 // Lane 1: period days and ovulation. Lanes below: the most-logged symptoms.
 var TL_COLORS = ['#9b8fc4','#d4a76a','#6fa8a0','#7aabc4','#a8c97a'];
 function tlData() {
-  var cycs = state.cycles.filter(function(c){ return c.entries && c.entries.length; }).slice(-4);
+  var cycs = state.cycles.filter(function(c){ return c.entries && c.entries.length; }).slice(-3);
   var totals = {}, i, j, k;
   for (i = 0; i < cycs.length; i++) for (j = 0; j < cycs[i].entries.length; j++) {
     var sy = entrySyms(cycs[i].entries[j]);
     for (k = 0; k < sy.length; k++) totals[sy[k]] = (totals[sy[k]] || 0) + 1;
   }
   var names = Object.keys(totals).filter(function(n){ return totals[n] >= 2; })
-    .sort(function(a,b){ return totals[b] - totals[a] || (a < b ? -1 : 1); }).slice(0, 5);
+    .sort(function(a,b){ return totals[b] - totals[a] || (a < b ? -1 : 1); }).slice(0, 4);
   return { cycs: cycs, names: names };
 }
 function patTimelineHtml() {
@@ -2108,17 +2108,43 @@ function patTimelineHtml() {
 function drawPatTimeline() {
   var cv = document.getElementById('patTimeline'); if (!cv) return;
   var d = tlData(), cycs = d.cycs, names = d.names; if (!cycs.length) return;
-  var W = 340, left = 44, right = 8, rowH = 6, gap = 2, labH = 20, dpr = window.devicePixelRatio || 1;
+  var W = 340, left = 44, right = 8, rowH = 9, gap = 3, labH = 20, top = 16, dpr = window.devicePixelRatio || 1;
   var maxCD = 28, i, j, n;
   for (i = 0; i < cycs.length; i++) for (j = 0; j < cycs[i].entries.length; j++) maxCD = Math.max(maxCD, cycleDayNum(cycs[i], cycs[i].entries[j].date));
-  var laneN = 1 + names.length, laneH = labH + cycs.length * (rowH + gap) + 6;
-  var H = laneN * laneH + 16;
+  var laneN = 1 + names.length, laneH = labH + cycs.length * (rowH + gap) + 8;
+  var H = top + laneN * laneH + 16;
   cv.width = W * dpr; cv.height = H * dpr;
   var ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   ctx.fillStyle = '#15110e'; ctx.fillRect(0, 0, W, H);
   var cw = (W - left - right) / maxCD;
+  // Phase bands behind the squares, from your average period length and ovulation day
+  var pl = [], ovs = [];
+  for (i = 0; i < cycs.length; i++) {
+    var last = 0;
+    for (j = 0; j < cycs[i].entries.length; j++) {
+      var en = cycs[i].entries[j], cdn2 = cycleDayNum(cycs[i], en.date), tg = en.tags || [];
+      if (cdn2 > 10) continue;
+      for (var q2 = 0; q2 < tg.length; q2++) if (/^period/.test(tg[q2])) last = Math.max(last, cdn2);
+    }
+    if (last) pl.push(last);
+    var ovd = ovDateOf(cycs[i]); if (ovd) ovs.push(cycleDayNum(cycs[i], ovd));
+  }
+  function avg(a, dflt){ if (!a.length) return dflt; var t = 0; for (var z = 0; z < a.length; z++) t += a[z]; return Math.round(t / a.length); }
+  var pEnd = avg(pl, 5), ovCD = ovs.length ? avg(ovs, 14) : 0;
+  var bands = [[1, pEnd, 'Period', 'rgba(212,135,122,0.16)']];
+  if (ovCD && ovCD - 2 > pEnd) {
+    bands.push([pEnd + 1, ovCD - 2, 'Before ovulation', 'rgba(122,171,196,0.10)']);
+    bands.push([ovCD - 1, ovCD + 1, 'Ovul.', 'rgba(201,169,110,0.20)']);
+    bands.push([ovCD + 2, maxCD, 'After ovulation', 'rgba(155,143,196,0.12)']);
+  }
+  for (i = 0; i < bands.length; i++) {
+    var bx = left + (bands[i][0] - 1) * cw, bw2 = (bands[i][1] - bands[i][0] + 1) * cw;
+    ctx.fillStyle = bands[i][3]; ctx.fillRect(bx, top - 2, bw2, H - top - 12);
+    ctx.fillStyle = '#9a8b7d'; ctx.font = '8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(bands[i][2], bx + bw2 / 2, 2);
+  }
   function lane(li, title, color, fn) {
-    var y0 = li * laneH;
+    var y0 = top + li * laneH;
     ctx.fillStyle = color; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(title, 4, y0 + 3);
     for (var c = 0; c < cycs.length; c++) {
@@ -2130,7 +2156,7 @@ function drawPatTimeline() {
       for (var cd = 1; cd <= maxCD; cd++) {
         var ent = byDay[cd], x = left + (cd - 1) * cw;
         var st = ent ? fn(cycs[c], ent, cd) : 0;
-        ctx.fillStyle = st === 2 ? color : st === 1 ? '#2a2119' : '#1c1612';
+        ctx.fillStyle = st === 2 ? color : st === 1 ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.025)';
         ctx.fillRect(x, y, Math.max(1, cw - 1), rowH);
       }
       if (li === 0) {
@@ -2154,7 +2180,7 @@ function drawPatTimeline() {
   }
   ctx.fillStyle = '#6b5d50'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   var ticks = [1, 7, 14, 21, 28]; if (maxCD > 31) ticks.push(35);
-  for (i = 0; i < ticks.length; i++) if (ticks[i] <= maxCD) ctx.fillText('CD' + ticks[i], left + (ticks[i] - 0.5) * cw, laneN * laneH + 2);
+  for (i = 0; i < ticks.length; i++) if (ticks[i] <= maxCD) ctx.fillText('CD' + ticks[i], left + (ticks[i] - 0.5) * cw, top + laneN * laneH + 2);
 }
 
 function renderPatterns(){
