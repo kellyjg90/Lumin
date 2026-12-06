@@ -2082,15 +2082,91 @@ function patternSummary(counts, logged) {
   return 'Most often ' + lead.map(function(i){ return PAT_WORDS[i]; }).join(' and ');
 }
 
+
+// ─── CYCLES AT A GLANCE (timeline) ───────────────────────────────────────────
+// One row per cycle (newest at the bottom), one column per cycle day.
+// Lane 1: period days and ovulation. Lanes below: the most-logged symptoms.
+var TL_COLORS = ['#d4877a','#9b8fc4','#d4a76a','#6fa8a0','#7aabc4'];
+function tlData() {
+  var cycs = state.cycles.filter(function(c){ return c.entries && c.entries.length; }).slice(-4);
+  var totals = {}, i, j, k;
+  for (i = 0; i < cycs.length; i++) for (j = 0; j < cycs[i].entries.length; j++) {
+    var sy = entrySyms(cycs[i].entries[j]);
+    for (k = 0; k < sy.length; k++) totals[sy[k]] = (totals[sy[k]] || 0) + 1;
+  }
+  var names = Object.keys(totals).filter(function(n){ return totals[n] >= 2; })
+    .sort(function(a,b){ return totals[b] - totals[a] || (a < b ? -1 : 1); }).slice(0, 5);
+  return { cycs: cycs, names: names };
+}
+function patTimelineHtml() {
+  var d = tlData(); if (!d.cycs.length) return '';
+  return '<div style="padding:12px 16px;border-bottom:1px solid var(--border);">'
+    + '<div style="font-size:15px;color:var(--text);">Your cycles at a glance</div>'
+    + '<div style="font-size:11px;color:var(--text-muted);margin:2px 0 8px;line-height:1.5;">Each row is one cycle, newest at the bottom. Colored squares are days you had it. Gold dot is ovulation.</div>'
+    + '<canvas id="patTimeline" style="width:100%;height:auto;display:block;"></canvas></div>';
+}
+function drawPatTimeline() {
+  var cv = document.getElementById('patTimeline'); if (!cv) return;
+  var d = tlData(), cycs = d.cycs, names = d.names; if (!cycs.length) return;
+  var W = 340, left = 44, right = 8, rowH = 6, gap = 2, labH = 15, dpr = window.devicePixelRatio || 1;
+  var maxCD = 28, i, j, n;
+  for (i = 0; i < cycs.length; i++) for (j = 0; j < cycs[i].entries.length; j++) maxCD = Math.max(maxCD, cycleDayNum(cycs[i], cycs[i].entries[j].date));
+  var laneN = 1 + names.length, laneH = labH + cycs.length * (rowH + gap) + 6;
+  var H = laneN * laneH + 16;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#15110e'; ctx.fillRect(0, 0, W, H);
+  var cw = (W - left - right) / maxCD;
+  function lane(li, title, color, fn) {
+    var y0 = li * laneH;
+    ctx.fillStyle = color; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(title, 4, y0 + 3);
+    for (var c = 0; c < cycs.length; c++) {
+      var y = y0 + labH + c * (rowH + gap);
+      ctx.fillStyle = '#6b5d50'; ctx.font = '8px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(formatDateShort(cycs[c].startDate), 4, y + rowH / 2);
+      var byDay = {}, ents = cycs[c].entries;
+      for (var e = 0; e < ents.length; e++) { var cdn = cycleDayNum(cycs[c], ents[e].date); if (cdn >= 1) byDay[cdn] = ents[e]; }
+      for (var cd = 1; cd <= maxCD; cd++) {
+        var ent = byDay[cd], x = left + (cd - 1) * cw;
+        var st = ent ? fn(cycs[c], ent, cd) : 0;
+        ctx.fillStyle = st === 2 ? color : st === 1 ? '#2a2119' : '#1c1612';
+        ctx.fillRect(x, y, Math.max(1, cw - 1), rowH);
+      }
+      if (li === 0) {
+        var ov = ovDateOf(cycs[c]);
+        if (ov) { var ocd = cycleDayNum(cycs[c], ov); ctx.fillStyle = '#c9a96e'; ctx.beginPath(); ctx.arc(left + (ocd - 0.5) * cw, y + rowH / 2, rowH / 2 + 0.8, 0, 6.283); ctx.fill(); }
+      }
+    }
+  }
+  lane(0, 'Period and ovulation', '#d4877a', function(cyc, ent){
+    var t = ent.tags || [];
+    for (var q = 0; q < t.length; q++) if (/^period/.test(t[q])) return 2;
+    return entryLogged(ent) || ent.temp != null ? 1 : 0;
+  });
+  for (n = 0; n < names.length; n++) {
+    (function(nm, ci){
+      lane(ci, capName(nm), TL_COLORS[(ci - 1) % TL_COLORS.length], function(cyc, ent){
+        if (entrySyms(ent).indexOf(nm) >= 0) return 2;
+        return entryLogged(ent) || ent.temp != null ? 1 : 0;
+      });
+    })(names[n], n + 1);
+  }
+  ctx.fillStyle = '#6b5d50'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  var ticks = [1, 7, 14, 21, 28]; if (maxCD > 31) ticks.push(35);
+  for (i = 0; i < ticks.length; i++) if (ticks[i] <= maxCD) ctx.fillText('CD' + ticks[i], left + (ticks[i] - 0.5) * cw, laneN * laneH + 2);
+}
+
 function renderPatterns(){
   var body = document.getElementById('patternsBody');
   var t = buildPhaseTable();
   var rows = t.rows.filter(function(r){ return Math.max.apply(null,r.counts) >= 2; });
   if (!rows.length) {
-    body.innerHTML = '<div class="empty-state">Keep logging symptoms. They appear here once one repeats in the same window in 2 cycles.</div>';
+    body.innerHTML = patTimelineHtml() + '<div class="empty-state">Keep logging symptoms. They appear here once one repeats in the same window in 2 cycles.</div>';
+    drawPatTimeline();
     return;
   }
-  var html = '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle. Ratings count as a symptom when anxious is 4+, fatigue is 5+, swallow/breathing is 1+, or cough is mild or worse.</div>';
+  var html = patTimelineHtml() + '<div style="padding:12px 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text);line-height:1.6;">How often you had it at each point in your cycle. Ratings count as a symptom when anxious is 4+, fatigue is 5+, swallow/breathing is 1+, or cough is mild or worse.</div>';
   rows.forEach(function(r){ r.sum = patternSummary(r.counts, t.logged); });
   rows = rows.filter(function(r){ return r.sum !== 'No clear timing'; }).concat(rows.filter(function(r){ return r.sum === 'No clear timing'; }));
   var shownDivider = false;
@@ -2114,6 +2190,7 @@ function renderPatterns(){
     html += '</div>';
   });
   body.innerHTML = html;
+  drawPatTimeline();
 }
 
 // ─── DAILY CARD ──────────────────────────────────────────────────────────────
