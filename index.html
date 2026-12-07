@@ -387,7 +387,7 @@ canvas{display:block;width:100%;}
 
       <div class="tag-section-label" style="color:#c9a96e;">Histamine</div>
       <div class="tags-row">
-        <span class="tag sym-tag" data-tag="itchy eyes" onclick="toggleSymTag(this)">Itchy Eyes</span>
+        <span class="tag sym-tag" data-tag="eye discharge" onclick="toggleSymTag(this)">Eye Discharge</span>
         <span class="tag sym-tag" data-tag="itchy skin" onclick="toggleSymTag(this)">Itchy Skin</span>
         <span class="tag sym-tag" data-tag="hives" onclick="toggleSymTag(this)">Hives</span>
         <span class="tag sym-tag" data-tag="runny nose" onclick="toggleSymTag(this)">Runny Nose</span>
@@ -508,7 +508,7 @@ canvas{display:block;width:100%;}
 <script>
 var activeTags = {};
 var state = { cycles: [], currentCycleIdx: 0 };
-var ALL_SYMPTOMS = ['period','period light','period heavy','spotting','pms','cramps','pelvic pain','breast tenderness','acne','bloating','gas','nausea','constipation','diarrhea','appetite changes','fatigue','headache','back pain','rib back burning','joint pain','lightheadedness','palpitations','chest pain','insomnia','brain fog','itchy eyes','itchy skin','hives','runny nose','sneezing','flushing','mittelschmerz','egg white cm','increased libido','breast sensitivity','light spotting','anxious','irritable','low mood','energetic','calm','sick','stuffy nose','postnasal drip','throat lump','stuck swallow','breathing trouble','dry mouth','cough after eating','face eye swelling','jaw clenching','rough falling asleep','flare day','arm hand pain','takeout or restaurant'];
+var ALL_SYMPTOMS = ['period','period light','period heavy','spotting','pms','cramps','pelvic pain','breast tenderness','acne','bloating','gas','nausea','constipation','diarrhea','appetite changes','fatigue','headache','back pain','rib back burning','joint pain','lightheadedness','palpitations','chest pain','insomnia','brain fog','eye discharge','itchy skin','hives','runny nose','sneezing','flushing','mittelschmerz','egg white cm','increased libido','breast sensitivity','light spotting','anxious','irritable','low mood','energetic','calm','sick','stuffy nose','postnasal drip','throat lump','stuck swallow','breathing trouble','dry mouth','cough after eating','face eye swelling','jaw clenching','rough falling asleep','flare day','arm hand pain','takeout or restaurant'];
 
 // ─── STORAGE ─────────────────────────────────────────────────────────────────
 var STORAGE_KEY = 'lumin_bbt_v2';
@@ -584,7 +584,7 @@ function migrateState(p) {
     if (!p.cycles[i].entries) p.cycles[i].entries = [];
     if (!p.cycles[i].id) p.cycles[i].id = Date.now() + i;
     if (!p.cycles[i].startDate) p.cycles[i].startDate = todayStr();
-    for (var q = 0; q < p.cycles[i].entries.length; q++) { var re = p.cycles[i].entries[q]; if (re.ratings && typeof re.ratings !== 'object') delete re.ratings; }
+    for (var q = 0; q < p.cycles[i].entries.length; q++) { var re = p.cycles[i].entries[q]; if (re.ratings && typeof re.ratings !== 'object') delete re.ratings; if (re.tags) re.tags = re.tags.map(function(t){ return t === 'itchy eyes' ? 'eye discharge' : t; }); }
   }
   applyHrvSeed(p);
   return p;
