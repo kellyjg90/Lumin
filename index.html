@@ -221,7 +221,7 @@ canvas{display:block;width:100%;}
       <button class="tab-btn active" id="tabCycle" onclick="switchTab('cycle')">This Cycle</button>
       <button class="tab-btn" id="tabOverview" onclick="switchTab('overview')">All Cycles</button>
       <button class="tab-btn" id="tabPatterns" onclick="switchTab('patterns')">Patterns</button>
-      <button class="tab-btn" id="tabHrv" onclick="switchTab('hrv')">HRV</button>
+      <button class="tab-btn" id="tabHrv" onclick="switchTab('hrv')">HRV &amp; Breathing</button>
     </div>
     <div id="panelCycle" style="padding-top:12px;">
       <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:8px;">
@@ -734,13 +734,10 @@ function buildProfile() {
     if (ovRes) {
       var ovCD = cycleDayNum(cyc, ents[ovRes.ovIdx].date);
       ovDays.push(ovCD);
-      // Prefer the true luteal length (ovulation date to next period's actual start date) when known;
-      // fall back to last-logged-day minus ovulation day for the current, still-open cycle.
-      var luteal;
+      // Only finished cycles have a true luteal length; the open one would drag the average short.
+      var luteal = 0;
       if (i < state.cycles.length - 1) {
         luteal = Math.round((new Date(state.cycles[i+1].startDate+'T12:00:00') - new Date(ents[ovRes.ovIdx].date+'T12:00:00')) / 86400000);
-      } else {
-        luteal = cycleDayNum(cyc, ents[ents.length-1].date) - ovCD;
       }
       if (luteal > 0) lutealLengths.push(luteal);
     }
@@ -824,13 +821,22 @@ function getHeadsUp(cd, avgLen) {
   return null;
 }
 
+// Days from cycle day cd until the next period is expected
+function daysToPeriod(cycle, cd, profile) {
+  var ents = cycle.entries.filter(function(e){ return e.temp !== null && e.temp !== undefined; })
+    .sort(function(a,b){ return a.date < b.date ? -1 : 1; });
+  var ov = findOvulation(ents);
+  if (ov && profile.avgLutealLen) return cycleDayNum(cycle, ents[ov.ovIdx].date) + profile.avgLutealLen - cd;
+  return profile.avgCycleLen + 1 - cd;
+}
+
 function getPersonalInsight(cd, phase, profile, todayTags) {
   // Returns a personal insight string if data is available, otherwise null
   var insights = [];
 
   // PMS → period prediction
   if (todayTags && todayTags.indexOf('pms') >= 0 && profile.avgPmsDaysBeforePeriod) {
-    insights.push('Based on your cycles, your period typically arrives ' + profile.avgPmsDaysBeforePeriod + ' day' + (profile.avgPmsDaysBeforePeriod !== 1 ? 's' : '') + ' after PMS starts.');
+    insights.push('In past cycles, your first PMS tag came about ' + profile.avgPmsDaysBeforePeriod + ' day' + (profile.avgPmsDaysBeforePeriod !== 1 ? 's' : '') + ' before your period.');
   }
 
   return insights.length > 0 ? insights[0] : null;
@@ -2444,18 +2450,11 @@ function render() {
   var personalInsight = (isCurrentCycle && getHeadsUp(currentCD, profile.avgCycleLen)) || getPersonalInsight(currentCD, todayPhase, profile, todayTags);
   renderDailyCard(currentCD, todayPhase, personalInsight, cdRefDate);
 
-  // Next period — use profile for smarter estimate
-  var daysLeft;
-  // If PMS logged today, use personal PMS→period avg
-  if (todayTags.indexOf('pms') >= 0 && profile.avgPmsDaysBeforePeriod) {
-    daysLeft = profile.avgPmsDaysBeforePeriod;
-  } else {
-    daysLeft = profile.avgCycleLen - currentCD;
-    if (daysLeft < 0) daysLeft = 0;
-  }
-
+  // Next period: ovulation day + your usual luteal length when ovulation is confirmed,
+  // otherwise your usual cycle length. A PMS tag never moves the date.
+  var daysLeft = daysToPeriod(cycle, currentCD, profile);
   var periodText;
-  if (daysLeft === 0) periodText = 'Any day now';
+  if (daysLeft <= 0) periodText = 'Any day now';
   else if (daysLeft === 1) periodText = '~1 day';
   else periodText = '~' + daysLeft + ' days';
 
@@ -2904,6 +2903,21 @@ function drawHrvChart(cycles) {
   ctx.fillStyle = '#7aabc9';
   curPts.forEach(function(p){ if (p.v != null && p.cd <= maxCD) { ctx.beginPath(); ctx.arc(tx(p.cd), ty(p.v), 2.5, 0, 6.3); ctx.fill(); } });
 }
+// Plain-words header: what the number means and how the latest night compares
+function breathingSummary(row) {
+  var dates = Object.keys(state.hrv || {}).filter(function(d){ return hrvGet(d,'r') != null; }).sort();
+  if (!dates.length) return '';
+  var last = dates[dates.length-1], v = hrvGet(last,'r');
+  var base = dates.slice(0,-1).filter(function(d){ return !/steroid|flu/i.test(state.hrv[d].n || ''); });
+  var html = '<div style="' + row + '"><div style="font-size:15px;">Breaths per minute while asleep</div>'
+    + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Lower or steady is usually good. A jump above your usual can mean your body is working harder.</div>';
+  if (base.length >= 5) {
+    var avg = base.reduce(function(t,d){ return t + hrvGet(d,'r'); }, 0) / base.length, diff = v - avg;
+    var word = Math.abs(diff) < 1 ? 'about your usual' : diff > 0 ? 'higher than your usual' : 'lower than your usual';
+    html += '<div>' + formatDateShort(last) + ': <strong>' + v + '</strong>, ' + word + ' (' + avg.toFixed(1) + ').</div>';
+  }
+  return html + '</div>';
+}
 function renderHrv() {
   var segs = document.getElementById('hrvMode').children;
   for (var i = 0; i < segs.length; i++) segs[i].className = segs[i].getAttribute('data-m') === hrvMode ? 'on' : '';
@@ -2911,15 +2925,16 @@ function renderHrv() {
   drawHrvChart(cycles);
   var body = document.getElementById('hrvBody');
   var row = 'padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;color:var(--text);line-height:1.6;';
-  var html = '';
+  var html = hrvMode === 'r' ? breathingSummary(row) : '';
   var ph = hrvByPhase(hrvMode), have = ph.filter(function(x){ return x && x.n >= 5; });
   if (have.length >= 3) {
     var avgs = have.map(function(x){ return x.avg; });
     var top = Math.max.apply(null, avgs), bot = Math.min.apply(null, avgs);
-    html += '<div style="' + row + '"><div style="font-size:15px;margin-bottom:6px;">By cycle phase</div>';
+    html += '<div style="' + row + '"><div style="font-size:15px;margin-bottom:6px;">' + (hrvMode === 'r' ? 'Average breaths/min by cycle phase' : 'By cycle phase') + '</div>';
     ph.forEach(function(x, i){
       if (!x || x.n < 5) return;
-      var w = top > bot ? 25 + 75*(x.avg - bot)/(top - bot) : 100;
+      // Breathing bars start at zero so a small gap looks small
+      var w = hrvMode === 'r' ? 100*x.avg/top : top > bot ? 25 + 75*(x.avg - bot)/(top - bot) : 100;
       html += '<div style="display:flex;align-items:center;gap:8px;">'
         + '<span style="width:120px;flex:none;">' + PAT_SHORT[i] + '</span>'
         + '<span style="flex:1;height:8px;border-radius:4px;background:var(--surface2);"><span style="display:block;height:8px;border-radius:4px;width:' + w.toFixed(0) + '%;background:' + PHASE_DOTS[i] + ';"></span></span>'
