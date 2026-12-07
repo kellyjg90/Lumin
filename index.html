@@ -2210,6 +2210,13 @@ function insDays() {
   });
   return out;
 }
+// Two bars to compare at a glance, no counts to work out
+function insBars(rows) {
+  return rows.map(function(r){
+    return '<div style="display:flex;align-items:center;gap:8px;margin-top:4px;"><span style="width:72px;">' + r[0] + '</span>'
+      + '<span style="flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,0.07);overflow:hidden;"><span style="display:block;height:7px;width:' + Math.round(r[1] * 100) + '%;background:var(--gold,#c9a96e);"></span></span></div>';
+  }).join('');
+}
 function insCard(title, answer, detail, tone) {
   return '<div style="padding:14px 16px;border-bottom:1px solid var(--border);">'
     + '<div style="font-size:12px;color:var(--text-muted);">' + title + '</div>'
@@ -2225,7 +2232,7 @@ function patInsightsHtml() {
   INS_GROUPS.forEach(function(g){
     var a = { n: 0, hit: 0 }, b = { n: 0, hit: 0 };
     days.forEach(function(d){ if (!d.phase) return; var x = d.phase === 'after' ? a : b; x.n++; if (g.test(d.e)) x.hit++; });
-    var answer, tone = '', detail = 'After ovulation: ' + a.hit + ' of ' + a.n + ' days · Before: ' + b.hit + ' of ' + b.n + ' days';
+    var answer, tone = '', detail = '';
     if (a.n < 5 || b.n < 5) { answer = 'Not enough days yet'; detail = 'Needs 5+ logged days both before and after ovulation.'; }
     else {
       var ra = a.hit / a.n, rb = b.hit / b.n;
@@ -2233,6 +2240,7 @@ function patInsightsHtml() {
       else if (ra - rb >= 0.15) { answer = 'More after ovulation'; tone = 'hit'; }
       else if (rb - ra >= 0.15) { answer = 'More before ovulation'; tone = 'hit'; }
       else answer = 'No clear link to your cycle';
+      detail = insBars([['Before', rb], ['After', ra]]);
     }
     html += insCard(g.label, answer, detail, tone);
   });
@@ -2244,7 +2252,7 @@ function patInsightsHtml() {
   else {
     var rr = rest.hit / rest.n, rh = home.hit / home.n;
     if (rr - rh >= 0.2) { ans2 = 'More often on restaurant days'; tone2 = 'hit'; } else if (rh - rr >= 0.2) { ans2 = 'More often on non-restaurant days'; tone2 = 'hit'; } else ans2 = 'No clear difference';
-    det2 = 'Restaurant days: ' + rest.hit + ' of ' + rest.n + ' · Other days: ' + home.hit + ' of ' + home.n + '. Same day only, and cycle timing can overlap.';
+    det2 = insBars([['Restaurant', rr], ['Other days', rh]]);
   }
   html += '<div style="padding:14px 16px 2px;font-size:13px;color:var(--text);">Does it follow restaurant food?</div>' + insCard('Swallow, throat or cough symptoms', ans2, det2, tone2);
   // 3. Overnight HRV and breathing rate (the night before each day)
