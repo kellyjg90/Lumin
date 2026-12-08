@@ -245,7 +245,7 @@ canvas{display:block;width:100%;}
         <span><span style="display:inline-block;width:9px;height:9px;background:#d4877a;margin-right:4px;border-radius:2px;"></span>Anxious/on edge</span>
         <span><span style="display:inline-block;width:9px;height:9px;background:#9b8fc4;margin-right:4px;border-radius:2px;"></span>Eating anxiety (old)</span>
         <span><span style="display:inline-block;width:9px;height:9px;background:#6fa8a0;margin-right:4px;border-radius:2px;"></span>Swallow/breathing</span>
-        <span><span style="display:inline-block;width:8px;height:8px;background:#6fa8a0;margin-right:4px;border-radius:50%;"></span>Swallow/breathing tagged</span>
+        <span><span style="display:inline-block;width:8px;height:8px;background:#6fa8a0;margin-right:4px;border-radius:50%;"></span>Tagged, not rated</span>
         <span><span style="display:inline-block;width:9px;height:9px;background:#d4a76a;margin-right:4px;border-radius:2px;"></span>Fatigue</span>
       </div>
     </div>
@@ -1591,7 +1591,7 @@ function drawRatingsChart(cycle) {
   ctx.fillStyle = '#15110e'; ctx.fillRect(0, 0, W, H);
   var rated = cycle.entries.filter(function(e){ return e.ratings && (e.ratings.anx !== undefined || e.ratings.eatAnx !== undefined || e.ratings.swallow !== undefined || e.ratings.fatigue !== undefined); });
   function swTag(e){ var t=e.tags||[]; return t.indexOf('stuck swallow')>=0 || t.indexOf('breathing trouble')>=0; }
-  var tagged = cycle.entries.filter(swTag);
+  var tagged = cycle.entries.filter(function(e){ return swTag(e) && !(e.ratings && e.ratings.swallow !== undefined); });
   if (!rated.length && !tagged.length) { ctx.fillStyle = '#9a8b7d'; ctx.font = '12px serif'; ctx.textAlign = 'center'; ctx.fillText('Check-in ratings will show here', W/2, H/2); return; }
   var PAD = { top: 10, right: 12, bottom: 30, left: 28 };
   var cw = W - PAD.left - PAD.right, ch = H - PAD.top - PAD.bottom;
