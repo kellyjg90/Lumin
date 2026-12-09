@@ -367,6 +367,7 @@ canvas{display:block;width:100%;}
         <span class="tag sym-tag" data-tag="pms" onclick="toggleSymTag(this)">PMS</span>
         <span class="tag sym-tag" data-tag="cramps" onclick="toggleSymTag(this)">Cramps</span>
         <span class="tag sym-tag" data-tag="pelvic pain" onclick="toggleSymTag(this)">Pelvic Pain</span>
+        <span class="tag sym-tag" data-tag="rectal pain" onclick="toggleSymTag(this)">Rectal Pain</span>
         <span class="tag sym-tag" data-tag="breast tenderness" onclick="toggleSymTag(this)">Breast Tender</span>
         <span class="tag sym-tag" data-tag="acne" onclick="toggleSymTag(this)">Acne</span>
       </div>
@@ -377,6 +378,7 @@ canvas{display:block;width:100%;}
         <span class="tag sym-tag" data-tag="gas" onclick="toggleSymTag(this)">Gas</span>
         <span class="tag sym-tag" data-tag="nausea" onclick="toggleSymTag(this)">Nausea</span>
         <span class="tag sym-tag" data-tag="constipation" onclick="toggleSymTag(this)">Constipation</span>
+        <span class="tag sym-tag" data-tag="painful bowel movement" onclick="toggleSymTag(this)">Painful BM</span>
         <span class="tag sym-tag" data-tag="diarrhea" onclick="toggleSymTag(this)">Diarrhea</span>
         <span class="tag sym-tag" data-tag="appetite changes" onclick="toggleSymTag(this)">Appetite Changes</span>
       </div>
@@ -520,7 +522,7 @@ canvas{display:block;width:100%;}
 <script>
 var activeTags = {};
 var state = { cycles: [], currentCycleIdx: 0 };
-var ALL_SYMPTOMS = ['period','period light','period heavy','spotting','pms','cramps','pelvic pain','breast tenderness','acne','bloating','gas','nausea','constipation','diarrhea','appetite changes','fatigue','headache','back pain','rib back burning','joint pain','lightheadedness','tingling','palpitations','chest pain','insomnia','brain fog','eye discharge','itchy skin','hives','runny nose','sneezing','flushing','mittelschmerz','egg white cm','increased libido','breast sensitivity','light spotting','anxious','irritable','low mood','energetic','calm','sick','stuffy nose','postnasal drip','throat lump','stuck swallow','breathing trouble','yawning','dry mouth','cough after eating','face eye swelling','jaw clenching','rough falling asleep','flare day','arm hand pain','takeout or restaurant'];
+var ALL_SYMPTOMS = ['period','period light','period heavy','spotting','pms','cramps','pelvic pain','rectal pain','breast tenderness','acne','bloating','gas','nausea','constipation','painful bowel movement','diarrhea','appetite changes','fatigue','headache','back pain','rib back burning','joint pain','lightheadedness','tingling','palpitations','chest pain','insomnia','brain fog','eye discharge','itchy skin','hives','runny nose','sneezing','flushing','mittelschmerz','egg white cm','increased libido','breast sensitivity','light spotting','anxious','irritable','low mood','energetic','calm','sick','stuffy nose','postnasal drip','throat lump','stuck swallow','breathing trouble','yawning','dry mouth','cough after eating','face eye swelling','jaw clenching','rough falling asleep','flare day','arm hand pain','takeout or restaurant'];
 
 // ─── STORAGE ─────────────────────────────────────────────────────────────────
 var STORAGE_KEY = 'lumin_bbt_v2';
@@ -2251,7 +2253,7 @@ var INS_GROUPS = [
   { label: 'Stuffy nose / drip', test: function(e){ return hasAny(e, ['stuffy nose','postnasal drip','runny nose','sneezing']); } },
   { label: 'Fatigue', test: function(e){ var r = e.ratings || {}; return (typeof r.fatigue === 'number' && r.fatigue >= 5) || hasAny(e, ['fatigue']); } },
   { label: 'Anxious / on edge', test: function(e){ var r = e.ratings || {}; return (typeof r.anx === 'number' && r.anx >= 4) || hasAny(e, ['anxious']); } },
-  { label: 'Digestive', test: function(e){ return hasAny(e, ['bloating','gas','nausea','constipation','diarrhea']); } }
+  { label: 'Digestive', test: function(e){ return hasAny(e, ['bloating','gas','nausea','constipation','painful bowel movement','diarrhea']); } }
 ];
 function insDays() {
   var out = [];
