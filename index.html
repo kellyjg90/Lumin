@@ -255,7 +255,7 @@ canvas{display:block;width:100%;}
     <div id="panelHrv" style="display:none;padding-top:12px;">
       <div class="ci-seg" id="hrvMode" style="margin-bottom:8px;"><button data-m="o" onclick="setHrvMode('o')">Overnight</button><button data-m="a" onclick="setHrvMode('a')">7-day avg</button><button data-m="r" onclick="setHrvMode('r')">Breathing</button></div>
       <canvas id="hrvChart" height="220"></canvas>
-      <div style="display:flex;gap:12px;font-size:10px;color:var(--text-muted);margin:4px 0 8px;flex-wrap:wrap;"><span><span style="display:inline-block;width:14px;height:3px;background:#7aabc9;margin-right:4px;vertical-align:middle;"></span>This cycle</span><span><span style="display:inline-block;width:14px;height:3px;background:#c9a96e;margin-right:4px;vertical-align:middle;"></span>Your average</span><span><span style="display:inline-block;width:14px;height:2px;background:rgba(122,171,138,0.5);margin-right:4px;vertical-align:middle;"></span>Past cycles</span></div>
+      <div style="display:flex;gap:12px;font-size:10px;color:var(--text-muted);margin:4px 0 8px;flex-wrap:wrap;"><span><span style="display:inline-block;width:14px;height:3px;background:#7aabc9;margin-right:4px;vertical-align:middle;"></span>This cycle</span><span><span style="display:inline-block;width:14px;height:3px;background:#c9a96e;margin-right:4px;vertical-align:middle;"></span>Your average</span><span><span style="display:inline-block;width:14px;height:2px;background:rgba(122,171,138,0.5);margin-right:4px;vertical-align:middle;"></span>Past cycles</span><span><span style="display:inline-block;width:8px;height:8px;border:2px solid #d4877a;border-radius:50%;margin-right:4px;vertical-align:middle;box-sizing:content-box;"></span>Steroid</span><span><span style="display:inline-block;width:8px;height:8px;border:2px solid #d4a76a;border-radius:50%;margin-right:4px;vertical-align:middle;box-sizing:content-box;"></span>Sick</span></div><div style="font-size:10px;color:var(--text-muted);margin:-4px 0 8px;">Circled nights are left out of your average.</div>
       <div id="hrvBody"></div>
     </div>
     <div id="panelPatterns" style="display:none;">
@@ -2824,6 +2824,15 @@ function applyHrvSeed(p) {
   }
   return p;
 }
+// Nights skewed by a steroid shot or being sick: marked on the chart and left out of averages
+var HRV_ENT = {};
+function hrvKind(d) {
+  var n = (state.hrv && state.hrv[d] && state.hrv[d].n) || '';
+  if (/steroid/i.test(n)) return 'steroid';
+  var e = HRV_ENT[d], txt = n + ' ' + (e && e.notes ? e.notes : '');
+  if (/\bflu\b|\bsick\b/i.test(txt) || (e && (e.tags || []).indexOf('sick') >= 0)) return 'sick';
+  return null;
+}
 function hrvGet(date, f) { var r = state.hrv && state.hrv[date]; return r && r[f] != null ? r[f] : null; }
 function hrvSetFor(date, f, val) {
   var v = (val === '' || val == null) ? null : parseFloat(val);
@@ -2865,7 +2874,7 @@ function hrvCycles() {
   return starts.map(function(s, i){
     var next = starts[i+1] || null, cyc = byStart[s];
     var pts = dates.filter(function(d){ return d >= s && (!next || d < next); }).map(function(d){
-      return { date: d, cd: dayGap(s, d) + 1, o: hrvGet(d,'o'), a: hrvGet(d,'a'), r: hrvGet(d,'r'), n: state.hrv[d].n };
+      return { date: d, cd: dayGap(s, d) + 1, o: hrvGet(d,'o'), a: hrvGet(d,'a'), r: hrvGet(d,'r'), n: state.hrv[d].n, k: hrvKind(d) };
     });
     return { start: s, next: next, ov: cyc ? ovDateOf(cyc) : null, pts: pts };
   });
@@ -2884,7 +2893,7 @@ function hrvByPhase(f) {
   var sum = [0,0,0,0,0], n = [0,0,0,0,0];
   hrvCycles().forEach(function(c){ c.pts.forEach(function(p){
     var v = p[f]; if (v == null) return;
-    if (/steroid|flu/i.test(p.n || '')) return; // skewed by medication or illness
+    if (p.k) return; // skewed by medication or illness
     var s = hrvSlot(c, p); if (s < 0) return;
     sum[s] += v; n[s]++;
   }); });
@@ -2897,7 +2906,7 @@ function hrvBySymptom() {
   var all = [], by = {};
   Object.keys(state.hrv || {}).forEach(function(d){
     var v = hrvGet(d, 'o'); if (v == null) return;
-    if (/steroid|flu/i.test(state.hrv[d].n || '')) return; // readings skewed by illness or medication
+    if (hrvKind(d)) return; // readings skewed by illness or medication
     all.push(v);
     var seen = {};
     (tagsOn[addDays(d, -1)] || []).forEach(function(t){
@@ -2916,7 +2925,7 @@ function hrvBySymptom() {
 // Does overnight HRV rise when the period starts? Compares the 5 nights before with the first 3 days
 function hrvAroundPeriod() {
   var cycles = hrvCycles(), rows = [], latest = null;
-  function ok(p) { return p.o != null && !/steroid|flu/i.test(p.n || ''); }
+  function ok(p) { return p.o != null && !p.k; }
   function mean(a) { return a.reduce(function(t, p){ return t + p.o; }, 0) / a.length; }
   for (var i = 0; i + 1 < cycles.length; i++) {
     var nx = cycles[i+1];
@@ -2937,7 +2946,7 @@ function periodStartCard(row) {
   var html = '<div style="' + row + '"><div style="font-size:15px;margin-bottom:4px;">When your period starts</div>'
     + '<div>In <strong>' + up + ' of ' + r.rows.length + '</strong> cycles, your overnight HRV was higher in the first 3 days of your period than in the 5 nights before. On average that is <strong>' + (avg > 0 ? '+' : '') + avg.toFixed(1) + ' ms</strong>.</div>';
   if (r.latest) html += '<div style="margin-top:6px;">Your latest period started ' + formatDateShort(r.latest.start) + ': the 5 nights before averaged <strong>' + r.latest.before.toFixed(1) + '</strong> ms, and since then <strong>' + r.latest.after.toFixed(1) + '</strong> ms.</div>';
-  html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Steroid and flu nights are left out.' + (r.rows.length < 10 ? ' Based on ' + r.rows.length + ' cycles, so it is a pattern, not a rule.' : '') + '</div></div>';
+  html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Steroid and sick nights are left out.' + (r.rows.length < 10 ? ' Based on ' + r.rows.length + ' cycles, so it is a pattern, not a rule.' : '') + '</div></div>';
   return html;
 }
 function drawHrvChart(cycles) {
@@ -2970,7 +2979,7 @@ function drawHrvChart(cycles) {
   past.forEach(function(c){ line(c.pts.map(function(p){ return { cd: p.cd, v: p[f] }; }), 'rgba(122,171,138,0.22)', 1); });
   // Average of past cycles by cycle day, smoothed over 3 days
   var tot = {}, cnt = {};
-  past.forEach(function(c){ c.pts.forEach(function(p){ if (p[f] == null) return; tot[p.cd] = (tot[p.cd]||0) + p[f]; cnt[p.cd] = (cnt[p.cd]||0) + 1; }); });
+  past.forEach(function(c){ c.pts.forEach(function(p){ if (p[f] == null || p.k) return; tot[p.cd] = (tot[p.cd]||0) + p[f]; cnt[p.cd] = (cnt[p.cd]||0) + 1; }); });
   var avgPts = [];
   for (var cd = 1; cd <= maxCD; cd++) {
     var s = 0, n = 0;
@@ -2980,6 +2989,13 @@ function drawHrvChart(cycles) {
   line(avgPts, '#c9a96e', 2.5);
   var curPts = cur.pts.map(function(p){ return { cd: p.cd, v: p[f] }; });
   line(curPts, '#7aabc9', 2);
+  var RING = { steroid: '#d4877a', sick: '#d4a76a' };
+  ctx.lineWidth = 1.8;
+  cycles.forEach(function(c){ c.pts.forEach(function(p){
+    if (!p.k || p[f] == null || p.cd > maxCD) return;
+    ctx.strokeStyle = RING[p.k]; ctx.beginPath(); ctx.arc(tx(p.cd), ty(p[f]), 5, 0, 6.3); ctx.stroke();
+  }); });
+  ctx.lineWidth = 1;
   ctx.fillStyle = '#7aabc9';
   curPts.forEach(function(p){ if (p.v != null && p.cd <= maxCD) { ctx.beginPath(); ctx.arc(tx(p.cd), ty(p.v), 2.5, 0, 6.3); ctx.fill(); } });
 }
@@ -2988,7 +3004,7 @@ function breathingSummary(row) {
   var dates = Object.keys(state.hrv || {}).filter(function(d){ return hrvGet(d,'r') != null; }).sort();
   if (!dates.length) return '';
   var last = dates[dates.length-1], v = hrvGet(last,'r');
-  var base = dates.slice(0,-1).filter(function(d){ return !/steroid|flu/i.test(state.hrv[d].n || ''); });
+  var base = dates.slice(0,-1).filter(function(d){ return !hrvKind(d); });
   var html = '<div style="' + row + '"><div style="font-size:15px;">Breaths per minute while asleep</div>'
     + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Lower or steady is usually good. A jump above your usual can mean your body is working harder.</div>';
   if (base.length >= 5) {
@@ -3001,6 +3017,7 @@ function breathingSummary(row) {
 function renderHrv() {
   var segs = document.getElementById('hrvMode').children;
   for (var i = 0; i < segs.length; i++) segs[i].className = segs[i].getAttribute('data-m') === hrvMode ? 'on' : '';
+  HRV_ENT = {}; state.cycles.forEach(function(c){ c.entries.forEach(function(e){ HRV_ENT[e.date] = e; }); });
   var cycles = hrvCycles();
   drawHrvChart(cycles);
   var body = document.getElementById('hrvBody');
@@ -3022,7 +3039,7 @@ function renderHrv() {
         + '<span style="width:52px;text-align:right;">' + x.avg.toFixed(1) + (hrvMode === 'r' ? '' : ' ms') + '</span></div>';
     });
     var hiI = ph.indexOf(have[avgs.indexOf(top)]), loI = ph.indexOf(have[avgs.indexOf(bot)]);
-    html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart). Steroid and flu nights are left out.</div></div>';
+    html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart). Steroid and sick nights are left out.</div></div>';
   }
   if (hrvMode === 'o') {
     var sy = hrvBySymptom();
