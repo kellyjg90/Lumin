@@ -2884,6 +2884,7 @@ function hrvByPhase(f) {
   var sum = [0,0,0,0,0], n = [0,0,0,0,0];
   hrvCycles().forEach(function(c){ c.pts.forEach(function(p){
     var v = p[f]; if (v == null) return;
+    if (/steroid|flu/i.test(p.n || '')) return; // skewed by medication or illness
     var s = hrvSlot(c, p); if (s < 0) return;
     sum[s] += v; n[s]++;
   }); });
@@ -2911,6 +2912,33 @@ function hrvBySymptom() {
   });
   rows.sort(function(a,b){ return a.diff - b.diff; });
   return { base: base, rows: rows };
+}
+// Does overnight HRV rise when the period starts? Compares the 5 nights before with the first 3 days
+function hrvAroundPeriod() {
+  var cycles = hrvCycles(), rows = [], latest = null;
+  function ok(p) { return p.o != null && !/steroid|flu/i.test(p.n || ''); }
+  function mean(a) { return a.reduce(function(t, p){ return t + p.o; }, 0) / a.length; }
+  for (var i = 0; i + 1 < cycles.length; i++) {
+    var nx = cycles[i+1];
+    var before = cycles[i].pts.filter(function(p){ var g = dayGap(p.date, nx.start); return g >= 1 && g <= 5 && ok(p); });
+    var after = nx.pts.filter(function(p){ return p.cd <= 3 && ok(p); });
+    if (before.length < 3 || !after.length) continue;
+    var b = mean(before), a = mean(after);
+    if (after.length >= 2) rows.push({ start: nx.start, before: b, after: a, diff: a - b });
+    else if (i + 2 === cycles.length) latest = { start: nx.start, before: b, after: a };
+  }
+  return { rows: rows, latest: latest };
+}
+function periodStartCard(row) {
+  var r = hrvAroundPeriod();
+  if (r.rows.length < 3) return '';
+  var up = r.rows.filter(function(x){ return x.diff >= 1; }).length;
+  var avg = r.rows.reduce(function(t, x){ return t + x.diff; }, 0) / r.rows.length;
+  var html = '<div style="' + row + '"><div style="font-size:15px;margin-bottom:4px;">When your period starts</div>'
+    + '<div>In <strong>' + up + ' of ' + r.rows.length + '</strong> cycles, your overnight HRV was higher in the first 3 days of your period than in the 5 nights before. On average that is <strong>' + (avg > 0 ? '+' : '') + avg.toFixed(1) + ' ms</strong>.</div>';
+  if (r.latest) html += '<div style="margin-top:6px;">Your latest period started ' + formatDateShort(r.latest.start) + ': the 5 nights before averaged <strong>' + r.latest.before.toFixed(1) + '</strong> ms, and since then <strong>' + r.latest.after.toFixed(1) + '</strong> ms.</div>';
+  html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Steroid and flu nights are left out.' + (r.rows.length < 10 ? ' Based on ' + r.rows.length + ' cycles, so it is a pattern, not a rule.' : '') + '</div></div>';
+  return html;
 }
 function drawHrvChart(cycles) {
   var canvas = document.getElementById('hrvChart'); if (!canvas) return;
@@ -2978,6 +3006,7 @@ function renderHrv() {
   var body = document.getElementById('hrvBody');
   var row = 'padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;color:var(--text);line-height:1.6;';
   var html = hrvMode === 'r' ? breathingSummary(row) : '';
+  if (hrvMode === 'o') html += periodStartCard(row);
   var ph = hrvByPhase(hrvMode), have = ph.filter(function(x){ return x && x.n >= 5; });
   if (have.length >= 3) {
     var avgs = have.map(function(x){ return x.avg; });
@@ -2993,7 +3022,7 @@ function renderHrv() {
         + '<span style="width:52px;text-align:right;">' + x.avg.toFixed(1) + (hrvMode === 'r' ? '' : ' ms') + '</span></div>';
     });
     var hiI = ph.indexOf(have[avgs.indexOf(top)]), loI = ph.indexOf(have[avgs.indexOf(bot)]);
-    html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart).</div></div>';
+    html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart). Steroid and flu nights are left out.</div></div>';
   }
   if (hrvMode === 'o') {
     var sy = hrvBySymptom();
