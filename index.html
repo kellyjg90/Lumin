@@ -255,7 +255,7 @@ canvas{display:block;width:100%;}
     <div id="panelHrv" style="display:none;padding-top:12px;">
       <div class="ci-seg" id="hrvMode" style="margin-bottom:8px;"><button data-m="o" onclick="setHrvMode('o')">Overnight</button><button data-m="a" onclick="setHrvMode('a')">7-day avg</button><button data-m="r" onclick="setHrvMode('r')">Breathing</button></div>
       <canvas id="hrvChart" height="220"></canvas>
-      <div style="display:flex;gap:12px;font-size:10px;color:var(--text-muted);margin:4px 0 8px;flex-wrap:wrap;"><span><span style="display:inline-block;width:14px;height:3px;background:#7aabc9;margin-right:4px;vertical-align:middle;"></span>This cycle</span><span><span style="display:inline-block;width:14px;height:3px;background:#c9a96e;margin-right:4px;vertical-align:middle;"></span>Your average</span><span><span style="display:inline-block;width:14px;height:2px;background:rgba(122,171,138,0.5);margin-right:4px;vertical-align:middle;"></span>Past cycles</span><span><span style="display:inline-block;width:8px;height:8px;border:2px solid #d4877a;border-radius:50%;margin-right:4px;vertical-align:middle;box-sizing:content-box;"></span>Steroid</span><span><span style="display:inline-block;width:8px;height:8px;border:2px solid #d4a76a;border-radius:50%;margin-right:4px;vertical-align:middle;box-sizing:content-box;"></span>Sick</span></div><div style="font-size:10px;color:var(--text-muted);margin:-4px 0 8px;">Circled nights are left out of your average.</div>
+      <div style="display:flex;gap:12px;font-size:10px;color:var(--text-muted);margin:4px 0 8px;flex-wrap:wrap;"><span><span style="display:inline-block;width:14px;height:3px;background:#7aabc9;margin-right:4px;vertical-align:middle;"></span>This cycle</span><span><span style="display:inline-block;width:14px;height:3px;background:#c9a96e;margin-right:4px;vertical-align:middle;"></span>Your average</span><span><span style="display:inline-block;width:14px;height:8px;background:rgba(122,171,138,0.3);margin-right:4px;vertical-align:middle;"></span>Your usual range</span></div><div style="font-size:10px;color:var(--text-muted);margin:-4px 0 8px;">Steroid and sick nights are left out, except this cycle’s line.</div>
       <div id="hrvBody"></div>
     </div>
     <div id="panelPatterns" style="display:none;">
@@ -2824,7 +2824,7 @@ function applyHrvSeed(p) {
   }
   return p;
 }
-// Nights skewed by a steroid shot or being sick: marked on the chart and left out of averages
+// Nights skewed by a steroid shot or being sick: left out of averages and the usual range
 var HRV_ENT = {};
 function hrvKind(d) {
   var n = (state.hrv && state.hrv[d] && state.hrv[d].n) || '';
@@ -2957,7 +2957,7 @@ function drawHrvChart(cycles) {
   var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
   ctx.fillStyle = '#15110e'; ctx.fillRect(0, 0, W, H);
   var f = hrvMode, vals = [], maxCD = 28;
-  cycles.forEach(function(c){ c.pts.forEach(function(p){ if (p[f] != null) { vals.push(p[f]); if (p.cd <= 35) maxCD = Math.max(maxCD, p.cd); } }); });
+  cycles.forEach(function(c, i){ c.pts.forEach(function(p){ if (p[f] != null && (!p.k || i === cycles.length-1)) { vals.push(p[f]); if (p.cd <= 35) maxCD = Math.max(maxCD, p.cd); } }); });
   if (!vals.length) { ctx.fillStyle = '#9a8b7d'; ctx.font = '12px serif'; ctx.textAlign = 'center'; ctx.fillText(f === 'r' ? 'Breathing rate will show here once logged' : 'HRV will show here once logged', W/2, H/2); return; }
   var lo = Math.floor(Math.min.apply(null, vals)) - 1, hi = Math.ceil(Math.max.apply(null, vals)) + 1;
   var PAD = { top: 10, right: 12, bottom: 22, left: 28 };
@@ -2976,10 +2976,25 @@ function drawHrvChart(cycles) {
     ctx.stroke(); ctx.lineWidth = 1;
   }
   var cur = cycles[cycles.length-1], past = cycles.slice(0, -1);
-  past.forEach(function(c){ line(c.pts.map(function(p){ return { cd: p.cd, v: p[f] }; }), 'rgba(122,171,138,0.22)', 1); });
   // Average of past cycles by cycle day, smoothed over 3 days
   var tot = {}, cnt = {};
   past.forEach(function(c){ c.pts.forEach(function(p){ if (p[f] == null || p.k) return; tot[p.cd] = (tot[p.cd]||0) + p[f]; cnt[p.cd] = (cnt[p.cd]||0) + 1; }); });
+  // Shaded band: the middle 80% of past nights around each cycle day
+  var band = [];
+  for (var bd = 1; bd <= maxCD; bd++) {
+    var near = [];
+    past.forEach(function(c){ c.pts.forEach(function(p){ if (p[f] != null && !p.k && Math.abs(p.cd - bd) <= 1) near.push(p[f]); }); });
+    if (near.length < 4) continue;
+    near.sort(function(x,y){ return x-y; });
+    var q = function(t){ var i = (near.length-1)*t, l = Math.floor(i); return near[l] + (near[Math.ceil(i)] - near[l])*(i-l); };
+    band.push({ cd: bd, lo: q(0.1), hi: q(0.9) });
+  }
+  if (band.length > 1) {
+    ctx.fillStyle = 'rgba(122,171,138,0.18)'; ctx.beginPath();
+    band.forEach(function(p, i){ if (i) ctx.lineTo(tx(p.cd), ty(p.hi)); else ctx.moveTo(tx(p.cd), ty(p.hi)); });
+    band.slice().reverse().forEach(function(p){ ctx.lineTo(tx(p.cd), ty(p.lo)); });
+    ctx.closePath(); ctx.fill();
+  }
   var avgPts = [];
   for (var cd = 1; cd <= maxCD; cd++) {
     var s = 0, n = 0;
@@ -2989,13 +3004,6 @@ function drawHrvChart(cycles) {
   line(avgPts, '#c9a96e', 2.5);
   var curPts = cur.pts.map(function(p){ return { cd: p.cd, v: p[f] }; });
   line(curPts, '#7aabc9', 2);
-  var RING = { steroid: '#d4877a', sick: '#d4a76a' };
-  ctx.lineWidth = 1.8;
-  cycles.forEach(function(c){ c.pts.forEach(function(p){
-    if (!p.k || p[f] == null || p.cd > maxCD) return;
-    ctx.strokeStyle = RING[p.k]; ctx.beginPath(); ctx.arc(tx(p.cd), ty(p[f]), 5, 0, 6.3); ctx.stroke();
-  }); });
-  ctx.lineWidth = 1;
   ctx.fillStyle = '#7aabc9';
   curPts.forEach(function(p){ if (p.v != null && p.cd <= maxCD) { ctx.beginPath(); ctx.arc(tx(p.cd), ty(p.v), 2.5, 0, 6.3); ctx.fill(); } });
 }
