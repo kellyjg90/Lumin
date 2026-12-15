@@ -346,6 +346,8 @@ canvas{display:block;width:100%;}
       <button class="ci-chk" id="ciPeriod" onclick="ciTogglePeriod()">Period started this day</button>
       <div class="ci-label">Garmin last night: HRV (ms) and sleep breathing rate</div>
       <div style="display:flex;gap:6px;"><input class="ci-note" id="ciHrvO" type="number" inputmode="numeric" placeholder="Overnight" style="margin-top:0;" onchange="hrvSet('o',this.value)"><input class="ci-note" id="ciHrvA" type="number" inputmode="numeric" placeholder="7-day avg" style="margin-top:0;" onchange="hrvSet('a',this.value)"><input class="ci-note" id="ciHrvR" type="number" inputmode="decimal" step="0.1" placeholder="Breaths/min" style="margin-top:0;" onchange="hrvSet('r',this.value)"></div>
+      <div class="ci-label">Last nicotine pouch (tap one)</div>
+      <div class="ci-when" id="ciPouch"></div>
       <div class="ci-label">What I ate</div>
       <input class="ci-note" id="ciFood" type="text" maxlength="300" placeholder="e.g. eggs; chicken; apple" style="margin-top:0;" onchange="ciSetText('food',this.value)">
       <input class="ci-note" id="ciNote" type="text" maxlength="200" placeholder="One-line note (optional)" onchange="ciSetNote(this.value)">
@@ -1497,6 +1499,22 @@ function ciToggleWhen(w) {
   if (list.length) e.ratings.when = list; else delete e.ratings.when;
   ciCommit();
 }
+var CI_POUCH = ['None','Before 4pm','4-6pm','6-8pm','8-10pm','After 10pm'];
+function ciRenderPouch(r) {
+  var el = document.getElementById('ciPouch'); if (!el) return;
+  el.innerHTML = '';
+  CI_POUCH.forEach(function(w){
+    var b = document.createElement('button');
+    b.textContent = w; b.className = (r.pouch === w) ? 'on' : '';
+    b.onclick = function(){ ciSetPouch(w); };
+    el.appendChild(b);
+  });
+}
+function ciSetPouch(w) {
+  var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
+  if (e.ratings.pouch === w) delete e.ratings.pouch; else e.ratings.pouch = w;
+  ciCommit();
+}
 function ciSetText(key, v) {
   var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
   v = (v || '').trim();
@@ -1532,6 +1550,7 @@ function ciRender() {
   document.getElementById('ciNote').value = r.note || '';
   document.getElementById('ciFood').value = r.food || '';
   ciRenderWhen(r);
+  ciRenderPouch(r);
   var ho = hrvGet(date,'o'), ha = hrvGet(date,'a');
   document.getElementById('ciHrvO').value = ho == null ? '' : ho;
   document.getElementById('ciHrvA').value = ha == null ? '' : ha;
@@ -2550,12 +2569,12 @@ function exportCSV(){
   var entries=cycle.entries.filter(function(e){return (e.temp!==null&&e.temp!==undefined)||(e.ratings&&Object.keys(e.ratings).length);}).sort(function(a,b){return a.date<b.date?-1:1;});
   var coughNames=['none','mild','bad'];
   function q(t){return '"'+String(t==null?'':t).replace(/"/g,'""')+'"';}
-  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food\n';
+  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food,Last Pouch\n';
   for(var i=0;i<entries.length;i++){
     var e=entries[i]; var r=e.ratings||{}; var tags=e.tags?e.tags.join(';'):''; var notes=e.notes||'';
     csv+=e.date+','+cycleDayNum(cycle,e.date)+','+(e.temp==null?'':e.temp)+','
       +(r.anx==null?'':r.anx)+','+(r.eatAnx==null?'':r.eatAnx)+','+(r.swallow==null?'':r.swallow)+','+(r.fatigue==null?'':r.fatigue)+','
-      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+'\n';
+      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+','+q(r.pouch)+'\n';
   }
   var blob=new Blob([csv],{type:'text/csv'}); var a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download='lumin_cycle_'+(state.currentCycleIdx+1)+'.csv'; a.click();
