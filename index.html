@@ -348,6 +348,11 @@ canvas{display:block;width:100%;}
       <div style="display:flex;gap:6px;"><input class="ci-note" id="ciHrvO" type="number" inputmode="numeric" placeholder="Overnight" style="margin-top:0;" onchange="hrvSet('o',this.value)"><input class="ci-note" id="ciHrvA" type="number" inputmode="numeric" placeholder="7-day avg" style="margin-top:0;" onchange="hrvSet('a',this.value)"><input class="ci-note" id="ciHrvR" type="number" inputmode="decimal" step="0.1" placeholder="Breaths/min" style="margin-top:0;" onchange="hrvSet('r',this.value)"></div>
       <div class="ci-label">Last nicotine pouch (tap one)</div>
       <div class="ci-when" id="ciPouch"></div>
+      <div class="ci-label">In ketosis today? (tap one)</div>
+      <div class="ci-when" id="ciKeto"></div>
+      <input class="ci-note" id="ciKetone" type="number" inputmode="decimal" step="0.1" min="0" max="10" placeholder="Ketone reading, mmol/L (optional)" onchange="ciSetNum('ketone',this.value)">
+      <div class="ci-label">Time outside in daylight (tap one)</div>
+      <div class="ci-when" id="ciOutside"></div>
       <div class="ci-label">What I ate</div>
       <input class="ci-note" id="ciFood" type="text" maxlength="300" placeholder="e.g. eggs; chicken; apple" style="margin-top:0;" onchange="ciSetText('food',this.value)">
       <input class="ci-note" id="ciNote" type="text" maxlength="200" placeholder="One-line note (optional)" onchange="ciSetNote(this.value)">
@@ -1515,6 +1520,31 @@ function ciSetPouch(w) {
   if (e.ratings.pouch === w) delete e.ratings.pouch; else e.ratings.pouch = w;
   ciCommit();
 }
+var CI_KETO = ['Yes','No','Unsure'];
+var CI_OUTSIDE = ['Under 5 min','5-30 min','30+ min'];
+function ciRenderChoice(elId, opts, key, r) {
+  var el = document.getElementById(elId); if (!el) return;
+  el.innerHTML = '';
+  opts.forEach(function(w){
+    var b = document.createElement('button');
+    b.textContent = w; b.className = (r[key] === w) ? 'on' : '';
+    b.onclick = function(){ ciSetChoice(key, w); };
+    el.appendChild(b);
+  });
+}
+function ciSetChoice(key, w) {
+  var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
+  if (e.ratings[key] === w) delete e.ratings[key]; else e.ratings[key] = w;
+  ciCommit();
+}
+function ciSetNum(key, v) {
+  var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
+  var n = parseFloat(v);
+  if (isNaN(n) || n < 0) delete e.ratings[key]; else e.ratings[key] = n;
+  // Save without redrawing the tap rows, so a tap right after typing isn't lost
+  saveState(); render();
+  var s = document.getElementById('ciSaved'); if (s) s.textContent = 'Ketone saved';
+}
 function ciSetText(key, v) {
   var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
   v = (v || '').trim();
@@ -1551,6 +1581,9 @@ function ciRender() {
   document.getElementById('ciFood').value = r.food || '';
   ciRenderWhen(r);
   ciRenderPouch(r);
+  ciRenderChoice('ciKeto', CI_KETO, 'keto', r);
+  ciRenderChoice('ciOutside', CI_OUTSIDE, 'outside', r);
+  var kn = document.getElementById('ciKetone'); if (kn) kn.value = (r.ketone == null) ? '' : r.ketone;
   var ho = hrvGet(date,'o'), ha = hrvGet(date,'a');
   document.getElementById('ciHrvO').value = ho == null ? '' : ho;
   document.getElementById('ciHrvA').value = ha == null ? '' : ha;
@@ -2569,12 +2602,12 @@ function exportCSV(){
   var entries=cycle.entries.filter(function(e){return (e.temp!==null&&e.temp!==undefined)||(e.ratings&&Object.keys(e.ratings).length);}).sort(function(a,b){return a.date<b.date?-1:1;});
   var coughNames=['none','mild','bad'];
   function q(t){return '"'+String(t==null?'':t).replace(/"/g,'""')+'"';}
-  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food,Last Pouch\n';
+  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food,Last Pouch,Ketosis,Ketone (mmol/L),Time Outside\n';
   for(var i=0;i<entries.length;i++){
     var e=entries[i]; var r=e.ratings||{}; var tags=e.tags?e.tags.join(';'):''; var notes=e.notes||'';
     csv+=e.date+','+cycleDayNum(cycle,e.date)+','+(e.temp==null?'':e.temp)+','
       +(r.anx==null?'':r.anx)+','+(r.eatAnx==null?'':r.eatAnx)+','+(r.swallow==null?'':r.swallow)+','+(r.fatigue==null?'':r.fatigue)+','
-      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+','+q(r.pouch)+'\n';
+      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+','+q(r.pouch)+','+q(r.keto)+','+(r.ketone==null?'':r.ketone)+','+q(r.outside)+'\n';
   }
   var blob=new Blob([csv],{type:'text/csv'}); var a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download='lumin_cycle_'+(state.currentCycleIdx+1)+'.csv'; a.click();
