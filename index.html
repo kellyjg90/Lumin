@@ -32,7 +32,7 @@ header{padding:14px 20px 12px;display:flex;align-items:center;justify-content:sp
 .daily-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
 .daily-phase{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;}
 .daily-emoji{font-size:22px;}
-.daily-insight{font-family:'Playfair Display',serif;font-size:13px;color:var(--text);line-height:1.6;margin-bottom:10px;}
+.daily-insight{font-family:'Playfair Display',serif;font-size:13px;color:var(--text);line-height:1.6;margin-bottom:10px;white-space:pre-line;}
 .daily-tip-wrap{border-top:1px solid var(--border);padding-top:8px;}
 .daily-tip-label{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-muted);margin-bottom:3px;}
 .daily-tip{font-size:11px;color:var(--text-dim);line-height:1.55;}
@@ -196,7 +196,7 @@ canvas{display:block;width:100%;}
     </div>
     <div class="daily-insight" id="dailyInsight">—</div>
     <div class="daily-tip-wrap" id="dailyTipWrap">
-      <div class="daily-tip-label">Your last note around here</div>
+      <div class="daily-tip-label">What you wrote around this time before</div>
       <div class="daily-tip" id="dailyTip">—</div>
     </div>
     <div id="personalInsight" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--gold);line-height:1.55;"></div>
@@ -2469,18 +2469,22 @@ function buildHistory(idx, refDate) {
   var cyc = state.cycles[idx], cd = cycleDayNum(cyc, refDate);
   var ov = ovDateOf(cyc), past = ov ? dayGap(ov, refDate) : -1;
   var byOv = past > 0;
-  var res = { cd: cd, byOv: byOv, dpo: past, total: 0, syms: [], ratings: {}, note: null };
-  var counts = {}, sums = {};
+  var res = { cd: cd, byOv: byOv, dpo: past, total: 0, syms: [], ratings: {}, note: null, aheadTotal: 0, ahead: [] };
+  var counts = {}, sums = {}, aheadCounts = {};
   for (var i = 0; i < idx; i++) {
     var c = state.cycles[i], cov = byOv ? ovDateOf(c) : null;
     if (byOv && !cov) continue;
     var nextStart = state.cycles[i+1].startDate;
-    var seen = {}, logged = false;
+    var seen = {}, logged = false, aheadSeen = {}, aheadLogged = false;
     var ents = c.entries.slice().sort(function(a,b){return a.date<b.date?-1:1;});
     for (var j = 0; j < ents.length; j++) {
       var e = ents[j];
       if (e.date >= nextStart) continue;
       var diff = byOv ? dayGap(cov, e.date) - past : cycleDayNum(c, e.date) - cd;
+      if (diff >= 1 && diff <= 3) {
+        aheadLogged = true;
+        entrySyms(e).forEach(function(t){ if (!/^sick$/.test(t)) aheadSeen[t] = true; });
+      }
       if (Math.abs(diff) > 2) continue;
       logged = true;
       entrySyms(e).forEach(function(t){
@@ -2494,28 +2498,35 @@ function buildHistory(idx, refDate) {
       if (note) res.note = { text: note, date: e.date };
     }
     if (logged) { res.total++; for (var t in seen) counts[t] = (counts[t]||0) + 1; }
+    if (aheadLogged) { res.aheadTotal++; for (var at in aheadSeen) aheadCounts[at] = (aheadCounts[at]||0) + 1; }
   }
+  for (var a in aheadCounts) res.ahead.push({ name: a, n: aheadCounts[a] });
+  res.ahead.sort(function(x,y){ return y.n - x.n; });
   for (var s in counts) res.syms.push({ name: s, n: counts[s] });
   res.syms.sort(function(a,b){ return b.n - a.n; });
   for (var k in sums) res.ratings[k] = { avg: Math.round(sums[k].reduce(function(a,b){return a+b;},0)/sums[k].length*10)/10, n: sums[k].length };
   return res;
 }
+function freqWord(n, total) { return n >= total ? 'Every cycle' : (n * 2 >= total ? 'Most cycles' : 'Some cycles'); }
 function historyText(h) {
   if (h.total === 0) return { main: 'No earlier entries around this point yet.', extra: '' };
-  if (h.total === 1) {
-    var one = h.syms.map(function(s){return dispName(s.name);}).slice(0,5).join(', ');
-    return { main: 'Only 1 earlier cycle has entries here, so this is not a pattern yet.' + (one ? ' That time you logged: ' + one + '.' : ''), extra: ratingText(h) };
-  }
-  var rep = h.syms.filter(function(s){return s.n >= 2;}).slice(0,5);
-  var main = rep.length
-    ? 'Around this point you logged ' + rep.map(function(s){return dispName(s.name)+' ('+s.n+' of '+h.total+' cycles)';}).join(', ') + '.'
-    : 'No symptom has repeated around this point across ' + h.total + ' earlier cycles.';
-  return { main: main, extra: ratingText(h) };
-}
-function ratingText(h) {
-  var names = { anx:'anxious/on edge', eatAnx:'eating/social anxiety (old rating)', swallow:'swallow/breathing trouble', pelvic:'pelvic pain', fatigue:'fatigue' }, out = [];
-  for (var k in h.ratings) out.push(names[k]+' '+h.ratings[k].avg+'/10 ('+h.ratings[k].n+' check-in'+(h.ratings[k].n!==1?'s':'')+')');
-  return out.length ? 'Average ratings: ' + out.join(', ') + '.' : '';
+  if (h.total === 1) return { main: 'Not enough earlier cycles to see a pattern yet.', extra: '' };
+  var lines = [];
+  var rep = h.syms.filter(function(s){ return s.n >= 2; }).slice(0, 5);
+  if (rep.length) {
+    ['Every cycle', 'Most cycles', 'Some cycles'].forEach(function(w){
+      var g = rep.filter(function(s){ return freqWord(s.n, h.total) === w; }).map(function(s){ return dispName(s.name); });
+      if (g.length) lines.push(w + ': ' + g.join(', ') + '.');
+    });
+  } else lines.push('Nothing has repeated around this point in earlier cycles.');
+  var names = { anx: 'Anxious/on edge', swallow: 'Swallow/breathing trouble', pelvic: 'Pelvic pain', fatigue: 'Fatigue' };
+  var high = [];
+  for (var k in names) if (h.ratings[k] && h.ratings[k].n >= 2 && h.ratings[k].avg >= 4) high.push({ k: k, avg: h.ratings[k].avg });
+  high.sort(function(a,b){ return b.avg - a.avg; });
+  high.slice(0, 2).forEach(function(x){ lines.push(names[x.k] + ' tends to run about ' + Math.round(x.avg) + ' out of 10 here.'); });
+  var ahead = (h.ahead || []).filter(function(s){ return s.n >= 2; }).slice(0, 4).map(function(s){ return dispName(s.name); });
+  if (h.aheadTotal >= 2 && ahead.length) lines.push('\nComing up: in the next few days, earlier cycles brought ' + ahead.join(', ') + '.');
+  return { main: lines.join('\n'), extra: '' };
 }
 
 function renderDailyCard(cd, phase, personalInsight, refDate) {
