@@ -353,6 +353,12 @@ canvas{display:block;width:100%;}
       <input class="ci-note" id="ciKetone" type="number" inputmode="decimal" step="0.1" min="0" max="10" placeholder="Ketone reading, mmol/L (optional)" onchange="ciSetNum('ketone',this.value)">
       <div class="ci-label">Time outside in daylight (tap one)</div>
       <div class="ci-when" id="ciOutside"></div>
+      <div class="ci-label">Bowel movements today (tap one)</div>
+      <div class="ci-when" id="ciBmCount"></div>
+      <div class="ci-label">BM type (tap all that fit)</div>
+      <div class="ci-when" id="ciBmType"></div>
+      <div class="ci-label">How it felt (tap all that fit)</div>
+      <div class="ci-when" id="ciBmFeel"></div>
       <div class="ci-label">What I ate</div>
       <input class="ci-note" id="ciFood" type="text" maxlength="300" placeholder="e.g. eggs; chicken; apple" style="margin-top:0;" onchange="ciSetText('food',this.value)">
       <input class="ci-note" id="ciNote" type="text" maxlength="200" placeholder="One-line note (optional)" onchange="ciSetNote(this.value)">
@@ -1537,6 +1543,26 @@ function ciSetChoice(key, w) {
   if (e.ratings[key] === w) delete e.ratings[key]; else e.ratings[key] = w;
   ciCommit();
 }
+var CI_BM = ['None','1','2','3+'];
+var CI_BM_TYPE = ['1 Hard lumps','2 Lumpy','3 Cracked','4 Smooth','5 Soft blobs','6 Mushy','7 Liquid'];
+var CI_BM_FEEL = ['Easy','Strained','Painful','Urgent','Felt incomplete'];
+function ciRenderMulti(elId, opts, key, r) {
+  var el = document.getElementById(elId); if (!el) return;
+  el.innerHTML = '';
+  opts.forEach(function(w){
+    var b = document.createElement('button');
+    b.textContent = w; b.className = (r[key] && r[key].indexOf(w) >= 0) ? 'on' : '';
+    b.onclick = function(){ ciToggleMulti(key, w); };
+    el.appendChild(b);
+  });
+}
+function ciToggleMulti(key, w) {
+  var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
+  var list = e.ratings[key] || [], i = list.indexOf(w);
+  if (i >= 0) list.splice(i, 1); else list.push(w);
+  if (list.length) e.ratings[key] = list; else delete e.ratings[key];
+  ciCommit();
+}
 function ciSetNum(key, v) {
   var e = ciEntry(ciDate(), true); if (!e.ratings) e.ratings = {};
   var n = parseFloat(v);
@@ -1583,6 +1609,9 @@ function ciRender() {
   ciRenderPouch(r);
   ciRenderChoice('ciKeto', CI_KETO, 'keto', r);
   ciRenderChoice('ciOutside', CI_OUTSIDE, 'outside', r);
+  ciRenderChoice('ciBmCount', CI_BM, 'bm', r);
+  ciRenderMulti('ciBmType', CI_BM_TYPE, 'bmType', r);
+  ciRenderMulti('ciBmFeel', CI_BM_FEEL, 'bmFeel', r);
   var kn = document.getElementById('ciKetone'); if (kn) kn.value = (r.ketone == null) ? '' : r.ketone;
   var ho = hrvGet(date,'o'), ha = hrvGet(date,'a');
   document.getElementById('ciHrvO').value = ho == null ? '' : ho;
@@ -2602,12 +2631,12 @@ function exportCSV(){
   var entries=cycle.entries.filter(function(e){return (e.temp!==null&&e.temp!==undefined)||(e.ratings&&Object.keys(e.ratings).length);}).sort(function(a,b){return a.date<b.date?-1:1;});
   var coughNames=['none','mild','bad'];
   function q(t){return '"'+String(t==null?'':t).replace(/"/g,'""')+'"';}
-  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food,Last Pouch,Ketosis,Ketone (mmol/L),Time Outside\n';
+  var csv='Date,Cycle Day,Temp (F),Anxious/On Edge (0-10),Eating/Social Anxiety (old, 0-10),Swallow/Breathing Trouble (0-10),Fatigue (0-10),Cough After Eating,Worse Lying Down,Check-in Note,Tags,Notes,Pelvic Pain (0-10),Started When,Food,Last Pouch,Ketosis,Ketone (mmol/L),Time Outside,Bowel Movements,BM Type,BM Feel\n';
   for(var i=0;i<entries.length;i++){
     var e=entries[i]; var r=e.ratings||{}; var tags=e.tags?e.tags.join(';'):''; var notes=e.notes||'';
     csv+=e.date+','+cycleDayNum(cycle,e.date)+','+(e.temp==null?'':e.temp)+','
       +(r.anx==null?'':r.anx)+','+(r.eatAnx==null?'':r.eatAnx)+','+(r.swallow==null?'':r.swallow)+','+(r.fatigue==null?'':r.fatigue)+','
-      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+','+q(r.pouch)+','+q(r.keto)+','+(r.ketone==null?'':r.ketone)+','+q(r.outside)+'\n';
+      +(r.cough==null?'':coughNames[r.cough])+','+(r.lying?'yes':'')+','+q(r.note)+','+q(tags)+','+q(notes)+','+(r.pelvic==null?'':r.pelvic)+','+q((r.when||[]).join(';'))+','+q(r.food)+','+q(r.pouch)+','+q(r.keto)+','+(r.ketone==null?'':r.ketone)+','+q(r.outside)+','+q(r.bm)+','+q((r.bmType||[]).join(';'))+','+q((r.bmFeel||[]).join(';'))+'\n';
   }
   var blob=new Blob([csv],{type:'text/csv'}); var a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download='lumin_cycle_'+(state.currentCycleIdx+1)+'.csv'; a.click();
