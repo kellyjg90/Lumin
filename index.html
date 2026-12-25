@@ -3121,9 +3121,9 @@ function breathingSummary(row) {
   var last = dates[dates.length-1], v = hrvGet(last,'r');
   var base = dates.slice(0,-1).filter(function(d){ return !hrvKind(d); });
   var html = '<div style="' + row + '"><div style="font-size:15px;">Breaths per minute while asleep</div>'
-    + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Lower or steady is usually good. A jump above your usual can mean your body is working harder.</div>'
-    + '<div style="font-size:12px;margin-bottom:6px;"><span style="color:var(--sage);">&#9679; usual or lower</span> &nbsp; <span style="color:var(--rose);">&#9679; 1+ breath above</span></div>';
-  html += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">A little higher after ovulation and before your period is common (progesterone).</div>';
+    + '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Lower or steady is good.</div>'
+    + '<div style="font-size:12px;margin-bottom:6px;"><span style="color:var(--sage);">&#9679; usual or lower</span> &nbsp; <span style="color:var(--rose);">&#9679; 1+ above</span></div>';
+  html += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">A bit higher after ovulation is common.</div>';
   if (base.length >= 5) {
     var avg = base.reduce(function(t,d){ return t + hrvGet(d,'r'); }, 0) / base.length, diff = v - avg;
     var word = Math.abs(diff) < 1 ? 'about your usual' : diff > 0 ? 'higher than your usual' : 'lower than your usual';
@@ -3149,7 +3149,7 @@ function renderHrv() {
     var usual = hrvMode === 'r' ? breathingUsual(cycles) : null;
     // At least 2 breaths per side, so a tiny gap still looks tiny
     var span = hrvMode === 'r' ? Math.max(2, Math.max(top - usual, usual - bot)) : 0;
-    if (hrvMode === 'r') html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Gold line is your usual (' + usual.toFixed(1) + '). Left is lower, right is higher.</div>';
+    if (hrvMode === 'r') html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">&larr; lower &nbsp;|&nbsp; your usual ' + usual.toFixed(1) + ' &nbsp;|&nbsp; higher &rarr;</div>';
     ph.forEach(function(x, i){
       if (!x || x.n < 5) return;
       // Breathing bars grow from your usual: right is higher (rose), left is lower (green)
@@ -3170,7 +3170,8 @@ function renderHrv() {
         + '<span style="width:52px;text-align:right;">' + x.avg.toFixed(1) + ' ms</span></div>';
     });
     var hiI = ph.indexOf(have[avgs.indexOf(top)]), loI = ph.indexOf(have[avgs.indexOf(bot)]);
-    html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart). Steroid and sick nights are left out.</div></div>';
+    if (hrvMode !== 'r') html += '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Highest ' + PAT_WORDS[hiI] + ', lowest ' + PAT_WORDS[loI] + ' (' + (top - bot).toFixed(1) + (hrvMode === 'r' ? ' breaths/min' : ' ms') + ' apart). Steroid and sick nights are left out.</div>';
+    html += '</div>';
   }
   if (hrvMode === 'o') {
     var sy = hrvBySymptom();
