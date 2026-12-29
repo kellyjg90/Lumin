@@ -739,6 +739,8 @@ function buildProfile() {
   var profile = {
     avgCycleLen: 28,
     avgLutealLen: null,
+    lutealMin: null,
+    lutealMax: null,
     avgOvCD: 14,
     avgPmsDaysBeforePeriod: null,  // how many days before period PMS tends to start
     symptomPhaseMap: {},           // which phase each symptom tends to appear in
@@ -819,6 +821,8 @@ function buildProfile() {
   if (lutealLengths.length > 0) {
     var s3 = 0; for (var c3 = 0; c3 < lutealLengths.length; c3++) s3 += lutealLengths[c3];
     profile.avgLutealLen = Math.round(s3 / lutealLengths.length);
+    profile.lutealMin = Math.min.apply(null, lutealLengths);
+    profile.lutealMax = Math.max.apply(null, lutealLengths);
   }
   if (pmsDaysBeforePeriod.length > 0) {
     var s4 = 0; for (var c4 = 0; c4 < pmsDaysBeforePeriod.length; c4++) s4 += pmsDaysBeforePeriod[c4];
@@ -833,7 +837,8 @@ function buildProfile() {
 
 // Heads-up: only symptoms that usually show up in one stretch (the same ones
 // Patterns calls "Most often"), shown shortly before that stretch.
-function getHeadsUp(cd, avgLen) {
+// toPeriod is null until ovulation is confirmed: no before-period heads-up then
+function getHeadsUp(cd, toPeriod) {
   var t = buildPhaseTable();
   function usual(slot) {
     return t.rows.filter(function(r){
@@ -846,20 +851,32 @@ function getHeadsUp(cd, avgLen) {
     var list = names.length > 1 ? names.slice(0,-1).join(', ') + ' and ' + names[names.length-1] : names[0];
     return 'Heads up: ' + list.charAt(0).toUpperCase() + list.slice(1) + ' usually show' + (names.length > 1 ? '' : 's') + ' up ' + where + '. ' + when;
   }
-  var toPeriod = avgLen - cd + 1; // days until the next period is expected
   if (cd >= 3 && cd <= 5) return say(usual(1), 'after your period', 'Those days start soon.');
-  if (toPeriod >= 0 && toPeriod <= 10) return say(usual(4), 'before your period',
+  if (toPeriod !== null && toPeriod >= 0 && toPeriod <= 10) return say(usual(4), 'before your period',
     toPeriod > 6 ? 'Those days start in about ' + (toPeriod - 5) + ' day' + (toPeriod - 5 !== 1 ? 's' : '') + '.' : 'Those days are about now.');
   return null;
 }
 
-// Days from cycle day cd until the next period is expected
+// Days from cycle day cd until the next period is expected, counted from this
+// cycle's confirmed ovulation. null while ovulation is not confirmed.
+// lo and hi span the luteal lengths seen in earlier cycles.
 function daysToPeriod(cycle, cd, profile) {
   var ents = cycle.entries.filter(function(e){ return e.temp !== null && e.temp !== undefined; })
     .sort(function(a,b){ return a.date < b.date ? -1 : 1; });
   var ov = findOvulation(ents);
-  if (ov && profile.avgLutealLen) return cycleDayNum(cycle, ents[ov.ovIdx].date) + profile.avgLutealLen - cd;
-  return profile.avgCycleLen + 1 - cd;
+  if (!ov) return null;
+  var ovCD = cycleDayNum(cycle, ents[ov.ovIdx].date);
+  if (!profile.avgLutealLen) {
+    var d = profile.avgCycleLen + 1 - cd;
+    return { avg: d, lo: d, hi: d };
+  }
+  return { avg: ovCD + profile.avgLutealLen - cd, lo: ovCD + profile.lutealMin - cd, hi: ovCD + profile.lutealMax - cd };
+}
+function periodEstimateText(left) {
+  if (left.hi <= 0) return 'Any day now';
+  if (left.lo <= 0) return 'Now to ~' + left.hi + (left.hi === 1 ? ' day' : ' days');
+  if (left.lo === left.hi) return '~' + left.lo + (left.lo === 1 ? ' day' : ' days');
+  return '~' + left.lo + '\u2013' + left.hi + ' days';
 }
 
 function getPersonalInsight(cd, phase, profile, todayTags) {
@@ -2540,7 +2557,9 @@ function renderDailyCard(cd, phase, personalInsight, refDate) {
   var phaseNames={menstrual:'Menstrual',follicular:'Follicular',ovulation:'Ovulation',luteal:'Luteal',unclear:'Not confirmed'};
   var emojis={menstrual:'🌑',follicular:'🌱',ovulation:'🌕',luteal:'🍂',unclear:'🌙'};
   var color=phaseColors[phase]||'#c9a96e';
-  var h=buildHistory(state.currentCycleIdx, refDate), txt=historyText(h);
+  var h=buildHistory(state.currentCycleIdx, refDate);
+  if (!ovDateOf(currentCycle())) h.ahead = []; // timing is unknown until ovulation is confirmed
+  var txt=historyText(h);
   card.style.display='block';
   card.style.borderColor=color+'55';
   card.style.background='linear-gradient(135deg,'+color+'0a,var(--surface2))';
@@ -2597,20 +2616,19 @@ function render() {
     if (cycle.entries[ei].date === today) { todayTags = cycle.entries[ei].tags || []; break; }
   }
 
-  var personalInsight = (isCurrentCycle && getHeadsUp(currentCD, profile.avgCycleLen)) || getPersonalInsight(currentCD, todayPhase, profile, todayTags);
+  var daysLeft = daysToPeriod(cycle, currentCD, profile);
+  var personalInsight = (isCurrentCycle && getHeadsUp(currentCD, daysLeft && daysLeft.avg)) || getPersonalInsight(currentCD, todayPhase, profile, todayTags);
   renderDailyCard(currentCD, todayPhase, personalInsight, cdRefDate);
 
-  // Next period: ovulation day + your usual luteal length when ovulation is confirmed,
-  // otherwise your usual cycle length. A PMS tag never moves the date.
-  var daysLeft = daysToPeriod(cycle, currentCD, profile);
+  // Next period: only estimated from a confirmed ovulation. A PMS tag never moves the date.
   var periodText;
-  if (daysLeft <= 0) periodText = 'Any day now';
-  else if (daysLeft === 1) periodText = '~1 day';
-  else periodText = '~' + daysLeft + ' days';
-
-  // Add confidence indicator
-  if (profile.confidence === 'high') periodText += ' \u2713';
-  else if (profile.confidence === 'low' && state.cycles.length < 2) periodText += ' (est.)';
+  if (!daysLeft) periodText = cycle.unclear ? 'Can\u2019t estimate' : 'Waiting on ovulation';
+  else {
+    periodText = periodEstimateText(daysLeft);
+    // Add confidence indicator
+    if (profile.confidence === 'high') periodText += ' \u2713';
+    else if (profile.confidence === 'low' && state.cycles.length < 2) periodText += ' (est.)';
+  }
 
   document.getElementById('statNextPeriod').textContent = periodText;
   var csi = document.getElementById('cycleStartInput'); if (csi) csi.value = cycle.startDate;
