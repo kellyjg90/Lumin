@@ -1531,7 +1531,7 @@ function ciToggleWhen(w) {
   if (list.length) e.ratings.when = list; else delete e.ratings.when;
   ciCommit();
 }
-var CI_DOING = ['Talking','Dentist / appointment','Out somewhere','Driving','Exercise / hike','Resting at home','Nothing obvious'];
+var CI_DOING = ['Talking','Dentist / appointment','Out somewhere','Driving / riding in car','Exercise / hike','Resting at home','Nothing obvious'];
 var CI_POUCH = ['None','Before 4pm','4-6pm','6-8pm','8-10pm','After 10pm'];
 function ciRenderPouch(r) {
   var el = document.getElementById('ciPouch'); if (!el) return;
